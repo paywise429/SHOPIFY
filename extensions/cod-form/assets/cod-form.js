@@ -30,6 +30,13 @@ function init(root) {
   const MSG = cfg.msg;
   const f = (n) => form.elements.namedItem(n);
   const token = uuid();
+  const t0 = Date.now();
+  const ts = $(".cf-turnstile");
+  if (ts && !window.turnstile) {
+    const sc = document.createElement("script");
+    sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    document.head.append(sc);
+  }
   const variants = cfg.variants || [];
   const wilayaSel = f("wilaya");
   const communeSel = f("commune");
@@ -159,7 +166,7 @@ function init(root) {
   form.addEventListener("input", (e) => { if (e.target.name) setError(e.target.name, ""); });
 
   const showErrors = (errors) => {
-    FIELDS.concat("delivery").forEach((k) => setError(k, errors[k]));
+    FIELDS.concat("delivery", "captcha").forEach((k) => setError(k, errors[k]));
     const input = f(Object.keys(errors)[0] || "");
     if (input && input.focus) input.focus();
   };
@@ -202,6 +209,8 @@ function init(root) {
       variantId: variant.id,
       quantity: qty(),
       website: f("website").value,
+      t: Date.now() - t0,
+      turnstile: (f("cf-turnstile-response") || {}).value,
       delivery: ship ? (form.querySelector("[name=delivery]:checked") || {}).value || "home" : "home",
     });
 
@@ -231,6 +240,7 @@ function init(root) {
         if (m) status.textContent = m;
         submit.disabled = false;
         submit.textContent = cfg.buttonText;
+        if (ts && window.turnstile) window.turnstile.reset(ts);
       });
   });
 

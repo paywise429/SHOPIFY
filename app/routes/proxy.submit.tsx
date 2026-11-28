@@ -3,7 +3,18 @@ import { Prisma } from "@prisma/client";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { codSubmissionSchema, FIELD_ERRORS } from "../lib/cod-schema.server";
-import { rateLimit } from "../lib/rate-limit.server";
+import {
+  countRecentPhoneOrders,
+  dbRateLimit,
+  DUPLICATE_TAG,
+  findRecentDuplicate,
+  IP_LIMIT,
+  MIN_FILL_MS,
+  parseBlocklist,
+  PHONE_LIMIT,
+  verifyTurnstile,
+} from "../lib/antispam.server";
+import { decrypt } from "../lib/crypto.server";
 import { createCodOrder } from "../services/draft-order.server";
 import { notifyTelegramForOrder } from "../services/telegram.server";
 import { getShippingQuote } from "../models/shipping.server";
@@ -57,17 +68,58 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   let log = await prisma.orderLog.findUnique({ where: { clientToken: data.clientToken } });
   if (log && log.shop !== shop) return json({ ok: false, error: "invalid_token" }, 409);
   if (log?.shopifyStatus === "ok") return json({ ok: true, orderName: log.shopifyOrderName });
+  if (log?.shopifyStatus === "blocked") return json({ ok: true });
   const staleMs = 2 * 60_000; // a pending row older than this is treated as crashed
   if (log?.shopifyStatus === "pending" && Date.now() - log.updatedAt.getTime() < staleMs) {
     return json({ ok: false, error: "in_progress" }, 409);
   }
 
+  const settings = await prisma.setting.findUnique({ where: { shop } });
+  const flags = new Set((log?.flags ?? "").split(",").filter(Boolean));
+
+  // Anti-spam checks run once per clientToken (a retry of the same submission skips them).
   if (!log) {
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    if (!rateLimit(`${shop}|${ip}`)) return json({ ok: false, error: "rate_limited" }, 429);
+
+    // Filled faster than a human could: soft reject, a real customer simply resubmits.
+    if (data.t != null && data.t < MIN_FILL_MS) return json({ ok: false, error: "too_fast" }, 422);
+
+    // Blocklisted phone: record it, pretend success so pranksters get no signal.
+    if (parseBlocklist(settings?.phoneBlocklist).has(data.phone)) {
+      await prisma.orderLog
+        .create({
+          data: {
+            shop,
+            clientToken: data.clientToken,
+            phone: data.phone,
+            payload: data,
+            shopifyStatus: "blocked",
+            flags: "blocklisted",
+          },
+        })
+        .catch(() => {});
+      return json({ ok: true });
+    }
+
+    if (settings?.rateLimitEnabled ?? true) {
+      if (!(await dbRateLimit(`ip:${shop}:${ip}`, IP_LIMIT.max, IP_LIMIT.windowMs))) {
+        return json({ ok: false, error: "rate_limited" }, 429);
+      }
+      if ((await countRecentPhoneOrders(shop, data.phone)) >= PHONE_LIMIT.max) {
+        return json({ ok: false, error: "rate_limited" }, 429);
+      }
+    }
+
+    if (settings?.turnstileSiteKey && settings.turnstileSecretEnc) {
+      if (!data.turnstile) return json({ ok: false, errors: { captcha: FIELD_ERRORS.captcha } }, 422);
+      const check = await verifyTurnstile(decrypt(settings.turnstileSecretEnc), data.turnstile, ip);
+      if (check === "failed") return json({ ok: false, errors: { captcha: FIELD_ERRORS.captcha } }, 422);
+      if (check === "unreachable") flags.add("captcha-unverified"); // fail open, but flag it
+    }
+
     try {
       log = await prisma.orderLog.create({
-        data: { shop, clientToken: data.clientToken, payload: data },
+        data: { shop, clientToken: data.clientToken, phone: data.phone, payload: data },
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
@@ -80,7 +132,25 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   try {
-    const order = await createCodOrder(admin, data, delivery, await getOptionNames(shop));
+    const logId = log.id;
+    let warning = "";
+    const order = await createCodOrder(admin, data, {
+      delivery,
+      optionNames: await getOptionNames(shop),
+      beforeCreate: async (productId) => {
+        await prisma.orderLog.update({ where: { id: logId }, data: { productId } });
+        const noteLines: string[] = [];
+        if (settings?.dupCheckEnabled ?? true) {
+          const previous = await findRecentDuplicate(shop, data.phone, productId);
+          if (previous) {
+            flags.add(DUPLICATE_TAG);
+            noteLines.push(`⚠️ Doublon possible: ${previous} (même téléphone, même produit, < 24h)`);
+            warning = `⚠️ طلب مكرر محتمل (${previous})`;
+          }
+        }
+        return { tags: [...flags], noteLines };
+      },
+    });
     if (!order.ok) {
       await prisma.orderLog.update({
         where: { id: log.id },
@@ -97,6 +167,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         shopifyStatus: "ok",
         shopifyOrderId: order.orderId,
         shopifyOrderName: order.orderName,
+        flags: flags.size ? [...flags].join(",") : null,
         lastError: null,
         attempts: { increment: 1 },
       },
@@ -117,6 +188,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       delivery: delivery ? DELIVERY_LABELS[delivery.type].ar : "-",
       shipping: order.shipping,
       total: order.total,
+      warning,
     });
     return json({ ok: true, orderName: order.orderName });
   } catch (e) {

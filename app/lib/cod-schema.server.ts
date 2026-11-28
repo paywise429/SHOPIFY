@@ -17,6 +17,10 @@ export const codSubmissionSchema = z
     wilaya: z.string().regex(/^\d{2}$/),
     commune: z.string().trim().min(1).max(100),
     delivery: z.enum(["home", "desk"]).optional().default("home"),
+    /** ms between form render and submit (anti-bot timing); absent on old cached scripts. */
+    t: z.coerce.number().int().min(0).optional(),
+    /** Cloudflare Turnstile token, when enabled. */
+    turnstile: z.string().max(4096).optional(),
   })
   .transform((v, ctx) => {
     const phone = normalizeDzPhone(v.phone);
@@ -40,4 +44,5 @@ export const FIELD_ERRORS: Record<string, string> = {
   quantity: "الكمية غير صحيحة",
   variantId: "هذا الخيار غير متوفر حالياً",
   delivery: "طريقة التوصيل هذه غير متاحة لهذه الولاية",
+  captcha: "يرجى إكمال التحقق ثم إعادة المحاولة.",
 };

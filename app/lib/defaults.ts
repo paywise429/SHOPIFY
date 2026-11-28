@@ -3,7 +3,7 @@ export const DEFAULT_BUTTON_TEXT = "تأكيد الطلب";
 
 export const TELEGRAM_PLACEHOLDERS = [
   "order_name", "name", "phone", "wilaya", "commune",
-  "product", "variant", "size", "color", "quantity", "delivery", "shipping", "total",
+  "product", "variant", "size", "color", "quantity", "delivery", "shipping", "total", "warning",
 ] as const;
 
 export type DeliveryMode = DeliveryType | "both";
@@ -27,7 +27,7 @@ export const DELIVERY_LABELS: Record<DeliveryType, { ar: string; fr: string }> =
 };
 
 export const DEFAULT_TELEGRAM_TEMPLATE = [
-  "🛒 <b>طلب جديد {{order_name}}</b>",
+  "🛒 <b>طلب جديد {{order_name}}</b> {{warning}}",
   "👤 {{name}}",
   "📞 {{phone}}",
   "📍 {{wilaya}} - {{commune}}",

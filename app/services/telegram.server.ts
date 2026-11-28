@@ -19,6 +19,7 @@ export const SAMPLE_VARS: TelegramVars = {
   delivery: "توصيل للمنزل",
   shipping: "400.00 DZD",
   total: "6,000.00 DZD",
+  warning: "",
 };
 
 export const escapeHtml = (s: string) =>

@@ -6,6 +6,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { decrypt, encrypt, EncryptionKeyError } from "../lib/crypto.server";
+import { normalizeDzPhone } from "../lib/phone";
 import { getSettingsView, syncStorefrontDefaults } from "../models/settings.server";
 import { DEFAULT_BUTTON_TEXT, DEFAULT_TELEGRAM_TEMPLATE, TELEGRAM_PLACEHOLDERS } from "../lib/defaults";
 import {
@@ -62,7 +63,27 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   const showSwatches = fd.get("showSwatches") !== null;
   const showFormImage = fd.get("showFormImage") !== null;
   const syncThemeGallery = fd.get("syncThemeGallery") !== null;
+  const dupCheckEnabled = fd.get("dupCheckEnabled") !== null;
+  const rateLimitEnabled = fd.get("rateLimitEnabled") !== null;
+  const phoneBlocklist = String(fd.get("phoneBlocklist") ?? "").trim();
+  const turnstileSiteKey = str("turnstileSiteKey");
+  const turnstileSecret = str("turnstileSecret");
   const errors: Record<string, string> = {};
+  const badPhones = phoneBlocklist
+    .split(/[\n,،;]+/)
+    .map((l) => l.trim())
+    .filter((l) => l && !normalizeDzPhone(l));
+  if (badPhones.length) errors.phoneBlocklist = `Not valid Algerian numbers: ${badPhones.slice(0, 5).join(", ")}`;
+  if (phoneBlocklist.length > 20_000) errors.phoneBlocklist = "Blocklist is too long.";
+  if (turnstileSiteKey && !/^[A-Za-z0-9_-]{10,100}$/.test(turnstileSiteKey)) {
+    errors.turnstileSiteKey = "This doesn't look like a Turnstile site key.";
+  }
+  if (turnstileSecret && !/^[A-Za-z0-9_-]{10,100}$/.test(turnstileSecret)) {
+    errors.turnstileSecret = "This doesn't look like a Turnstile secret key.";
+  }
+  if (turnstileSiteKey && !turnstileSecret && !existing?.turnstileSecretEnc) {
+    errors.turnstileSecret = "Required when a site key is set.";
+  }
   if (sizeOptionNames.length > 300) errors.sizeOptionNames = "Too long.";
   if (colorOptionNames.length > 300) errors.colorOptionNames = "Too long.";
   if (token && !TOKEN_RE.test(token)) errors.telegramToken = "Format should be 123456789:ABC…";
@@ -73,13 +94,13 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   if (buttonText.length > 60) errors.buttonText = "Keep the button text under 60 characters.";
 
   let telegramTokenEnc: string | undefined;
-  if (token && !errors.telegramToken) {
-    try {
-      telegramTokenEnc = encrypt(token);
-    } catch (e) {
-      if (!(e instanceof EncryptionKeyError)) throw e;
-      errors.telegramToken = "Server is missing ENCRYPTION_KEY; the token cannot be stored.";
-    }
+  let turnstileSecretEnc: string | undefined;
+  try {
+    if (token && !errors.telegramToken) telegramTokenEnc = encrypt(token);
+    if (turnstileSecret && !errors.turnstileSecret) turnstileSecretEnc = encrypt(turnstileSecret);
+  } catch (e) {
+    if (!(e instanceof EncryptionKeyError)) throw e;
+    errors[token ? "telegramToken" : "turnstileSecret"] = "Server is missing ENCRYPTION_KEY; secrets cannot be stored.";
   }
   if (Object.keys(errors).length) return { intent: "save", ok: false, errors };
 
@@ -94,7 +115,12 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
     showSwatches,
     showFormImage,
     syncThemeGallery,
+    dupCheckEnabled,
+    rateLimitEnabled,
+    phoneBlocklist: phoneBlocklist || null,
+    turnstileSiteKey: turnstileSiteKey || null,
     ...(telegramTokenEnc ? { telegramTokenEnc } : {}),
+    ...(turnstileSecretEnc ? { turnstileSecretEnc } : {}),
   };
   await prisma.setting.upsert({ where: { shop }, create: { shop, ...data }, update: data });
   const syncError = await syncStorefrontDefaults(admin, {
@@ -105,6 +131,7 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
     showSwatches,
     showFormImage,
     syncThemeGallery,
+    turnstileSiteKey,
   });
   return syncError
     ? { intent: "save", ok: true, warning: `Saved, but storefront defaults were not published: ${syncError}` }
@@ -249,6 +276,53 @@ export default function SettingsPage() {
               details="Best effort: works with Dawn and most themes that tag gallery media with their media ID."
               {...(s.syncThemeGallery ? { checked: true } : {})}
             ></s-switch>
+          </s-stack>
+        </s-section>
+
+        <s-section heading="Anti-spam">
+          <s-stack direction="block" gap="base">
+            <s-switch
+              label="Flag repeat orders (same phone + same product within 24 hours)"
+              name="dupCheckEnabled"
+              value="on"
+              details="The order is still created, tagged suspected-duplicate and marked in the note and Telegram. Turn off while testing."
+              {...(s.dupCheckEnabled ? { checked: true } : {})}
+            ></s-switch>
+            <s-switch
+              label="Rate limits"
+              name="rateLimitEnabled"
+              value="on"
+              details="Max 5 submissions per IP per 10 minutes and 5 orders per phone per 24 hours. Turn off while testing."
+              {...(s.rateLimitEnabled ? { checked: true } : {})}
+            ></s-switch>
+            <s-text-area
+              label="Blocked phone numbers"
+              name="phoneBlocklist"
+              rows={4}
+              value={s.phoneBlocklist}
+              placeholder={"0550123456\n0661234567"}
+              details="One per line. These customers see a normal success message, but no order is created."
+              error={errors.phoneBlocklist}
+            ></s-text-area>
+            <s-paragraph color="subdued">
+              Optional: Cloudflare Turnstile (an invisible captcha). Leave the site key empty to keep it off; turn it
+              on only if you get bot spam, because it adds a check for every customer.
+            </s-paragraph>
+            <s-text-field
+              label="Turnstile site key"
+              name="turnstileSiteKey"
+              value={s.turnstileSiteKey}
+              autocomplete="off"
+              error={errors.turnstileSiteKey}
+            ></s-text-field>
+            <s-password-field
+              label="Turnstile secret key"
+              name="turnstileSecret"
+              autocomplete="off"
+              placeholder={s.turnstileSecretSet ? "•••••••• (saved, leave empty to keep)" : ""}
+              details="Stored encrypted. Clear the site key above to disable Turnstile."
+              error={errors.turnstileSecret}
+            ></s-password-field>
           </s-stack>
         </s-section>
 

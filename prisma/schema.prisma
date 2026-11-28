@@ -40,6 +40,9 @@ model OrderLog {
   clientToken      String   @unique
   shopifyOrderId   String?
   shopifyOrderName String?
+  phone            String? // normalized +213…, for duplicate / rate checks
+  productId        String? // Shopify product GID
+  flags            String? // comma-separated, e.g. "suspected-duplicate"
   payload          Json
   shopifyStatus    String   @default("pending")
   telegramStatus   String   @default("skipped")
@@ -50,6 +53,16 @@ model OrderLog {
   updatedAt        DateTime @updatedAt
 
   @@index([shop, createdAt])
+  @@index([shop, phone, createdAt])
+}
+
+// Rate-limit hits persisted in the DB so limits survive restarts / multiple instances.
+model RateLimitHit {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
 }
 
 // Per-shop app settings. *Enc fields hold AES-256-GCM ciphertext (app/lib/crypto.server.ts).
@@ -73,6 +86,11 @@ model Setting {
   showSwatches       Boolean  @default(true)
   showFormImage      Boolean  @default(true)
   syncThemeGallery   Boolean  @default(true)
+  dupCheckEnabled    Boolean  @default(true) // flag same phone + same product within 24h
+  rateLimitEnabled   Boolean  @default(true) // per-IP and per-phone limits
+  phoneBlocklist     String? // one phone per line
+  turnstileSiteKey   String?
+  turnstileSecretEnc String?
   buttonText         String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt

@@ -23,6 +23,11 @@ export async function getSettingsView(shop: string) {
     showSwatches: s?.showSwatches ?? true,
     showFormImage: s?.showFormImage ?? true,
     syncThemeGallery: s?.syncThemeGallery ?? true,
+    dupCheckEnabled: s?.dupCheckEnabled ?? true,
+    rateLimitEnabled: s?.rateLimitEnabled ?? true,
+    phoneBlocklist: s?.phoneBlocklist ?? "",
+    turnstileSiteKey: s?.turnstileSiteKey ?? "",
+    turnstileSecretSet: Boolean(s?.turnstileSecretEnc),
   };
 }
 
@@ -90,6 +95,7 @@ export type StorefrontDefaults = {
   showSwatches: boolean;
   showFormImage: boolean;
   syncThemeGallery: boolean;
+  turnstileSiteKey: string;
 };
 
 /**
@@ -111,4 +117,6 @@ export const syncStorefrontDefaults = (admin: AdminApiContext, v: StorefrontDefa
         gal: v.syncThemeGallery ? 1 : 0,
       }),
     },
+    // Public site key only; the secret never leaves the server.
+    { key: "antispam", type: "json", value: JSON.stringify({ ts: v.turnstileSiteKey || "" }) },
   ]);

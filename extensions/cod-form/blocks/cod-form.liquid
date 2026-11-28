@@ -21,6 +21,7 @@
     assign hide_buttons = false
   endif
 
+  assign ts_key = app_defaults.antispam.value.ts
   assign ui = app_defaults.variant_ui.value
   assign size_names = 'size,taille,pointure,مقاس,المقاس,المقاسات' | split: ','
   assign color_names = 'color,colour,couleur,لون,اللون,الألوان' | split: ','
@@ -93,6 +94,7 @@
         "noShip": "التوصيل غير متاح لهذه الولاية حالياً.",
         "pickWilaya": "اختر الولاية",
         "na": "غير متاح",
+        "captcha": "يرجى إكمال التحقق ثم إعادة المحاولة.",
         "rate": "لقد أرسلت عدة طلبات. يرجى المحاولة بعد قليل.",
         "success": "شكراً! تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيد الطلب.",
         "orderNo": "رقم الطلب: "
@@ -206,6 +208,12 @@
       <span>المجموع</span>
       <strong class="dzcod__total" data-dzcod-total aria-live="polite">{{ product.selected_or_first_available_variant.price | money }}</strong>
     </div>
+
+    {%- if ts_key != blank -%}
+      {%- comment -%}Cloudflare's api.js must load from its own host; cod-form.js injects it only when this widget exists.{%- endcomment -%}
+      <div class="cf-turnstile dzcod__captcha" data-sitekey="{{ ts_key | escape }}" data-language="ar" data-size="flexible" data-appearance="interaction-only"></div>
+      <p class="dzcod__error" data-dzcod-error="captcha"></p>
+    {%- endif -%}
 
     <p class="dzcod__status" role="alert" data-dzcod-status></p>
 

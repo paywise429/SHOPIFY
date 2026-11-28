@@ -14,6 +14,7 @@ const VARIANT_QUERY = `#graphql
         value
       }
       product {
+        id
         title
       }
     }
@@ -93,18 +94,26 @@ const fmtErrors = (errors: UserError[]) =>
 
 type Shipping = NonNullable<FormatInput["shipping"]>;
 
-function buildInput(s: CodSubmission & { shipping?: Shipping }, variantGid: string, safeMode: boolean) {
+type Extras = { tags: string[]; noteLines: string[] };
+
+function buildInput(
+  s: CodSubmission & { shipping?: Shipping; size?: string; color?: string },
+  variantGid: string,
+  safeMode: boolean,
+  extras: Extras,
+) {
   const ship = s.shipping;
   return {
     lineItems: [{ variantId: variantGid, quantity: s.quantity }],
     // In safe mode (retry after userErrors) drop fields Shopify may reject.
     ...(safeMode ? {} : { phone: s.phone }),
-    note: formatNote(s),
+    note: [...extras.noteLines, formatNote(s)].join("\n"),
     tags: [
       "COD",
       "dz-cod-form",
       `wilaya-${s.location.wilayaCode}`,
       ...(ship ? [ship.type === "home" ? "home-delivery" : "stop-desk"] : []),
+      ...extras.tags,
     ],
     ...(ship
       ? {
@@ -125,7 +134,7 @@ type VariantData = {
     title: string;
     availableForSale: boolean;
     selectedOptions: { name: string; value: string }[];
-    product: { title: string };
+    product: { id: string; title: string };
   } | null;
   shop: { currencyCode: string };
 };
@@ -148,11 +157,16 @@ type CompleteData = {
 export async function createCodOrder(
   admin: AdminApiContext,
   submission: CodSubmission,
-  /** Server-computed delivery price (whole currency units); omit when shipping is disabled. */
-  delivery: { type: DeliveryType; price: number } | undefined,
-  /** Lowercased option names treated as Size / Color. */
-  optionNames: { size: string[]; color: string[] },
+  opts: {
+    /** Server-computed delivery price (whole currency units); omit when shipping is disabled. */
+    delivery?: { type: DeliveryType; price: number };
+    /** Lowercased option names treated as Size / Color. */
+    optionNames: { size: string[]; color: string[] };
+    /** Runs once the product is known; returns extra order tags / note lines (e.g. duplicate flags). */
+    beforeCreate?: (productId: string) => Promise<Extras>;
+  },
 ): Promise<CreateOrderResult> {
+  const { delivery, optionNames } = opts;
   const variantGid = `gid://shopify/ProductVariant/${submission.variantId}`;
   const { productVariant: v, shop } = await gql<VariantData>(admin, VARIANT_QUERY, { id: variantGid });
   if (!v || !v.availableForSale) {
@@ -169,15 +183,17 @@ export async function createCodOrder(
     ...(delivery ? { shipping: { ...delivery, currencyCode: shop.currencyCode } } : {}),
   };
 
+  const extras = opts.beforeCreate ? await opts.beforeCreate(v.product.id) : { tags: [], noteLines: [] };
+
   let created = await gql<CreateData>(admin, DRAFT_CREATE, {
-    input: buildInput(s, variantGid, false),
+    input: buildInput(s, variantGid, false, extras),
   });
   let errors = created.draftOrderCreate.userErrors;
   if (errors.length) {
     // Typically an unknown province code or a rejected phone: retry without them.
     // The wilaya stays visible in address2 and customAttributes.
     const firstErrors = fmtErrors(errors);
-    created = await gql<CreateData>(admin, DRAFT_CREATE, { input: buildInput(s, variantGid, true) });
+    created = await gql<CreateData>(admin, DRAFT_CREATE, { input: buildInput(s, variantGid, true, extras) });
     errors = created.draftOrderCreate.userErrors;
     if (errors.length) {
       return { ok: false, reason: "shopify_error", error: `${firstErrors} | retry: ${fmtErrors(errors)}` };
