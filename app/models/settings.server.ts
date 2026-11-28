@@ -28,6 +28,7 @@ export async function getSettingsView(shop: string) {
     phoneBlocklist: s?.phoneBlocklist ?? "",
     turnstileSiteKey: s?.turnstileSiteKey ?? "",
     turnstileSecretSet: Boolean(s?.turnstileSecretEnc),
+    leadsEnabled: s?.leadsEnabled ?? false,
   };
 }
 
@@ -96,6 +97,7 @@ export type StorefrontDefaults = {
   showFormImage: boolean;
   syncThemeGallery: boolean;
   turnstileSiteKey: string;
+  leadsEnabled: boolean;
 };
 
 /**
@@ -119,4 +121,5 @@ export const syncStorefrontDefaults = (admin: AdminApiContext, v: StorefrontDefa
     },
     // Public site key only; the secret never leaves the server.
     { key: "antispam", type: "json", value: JSON.stringify({ ts: v.turnstileSiteKey || "" }) },
+    { key: "leads", type: "json", value: JSON.stringify({ e: v.leadsEnabled ? 1 : 0 }) },
   ]);

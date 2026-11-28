@@ -8,6 +8,7 @@ const VARIANT_QUERY = `#graphql
     productVariant(id: $id) {
       id
       title
+      price
       availableForSale
       selectedOptions {
         name
@@ -75,6 +76,11 @@ export type CreateOrderResult =
       size: string;
       color: string;
       total: string;
+      productId: string;
+      variantId: string;
+      unitPrice: string;
+      currencyCode: string;
+      totalAmount: string;
       shipping: string;
     }
   | { ok: false; reason: "variant_unavailable" | "shopify_error"; error: string };
@@ -132,6 +138,7 @@ type VariantData = {
   productVariant: {
     id: string;
     title: string;
+    price: string;
     availableForSale: boolean;
     selectedOptions: { name: string; value: string }[];
     product: { id: string; title: string };
@@ -220,6 +227,11 @@ export async function createCodOrder(
     size: size ?? "",
     color: color ?? "",
     total: formatMoney(order.totalPriceSet.shopMoney),
+    productId: v.product.id,
+    variantId: v.id,
+    unitPrice: v.price,
+    currencyCode: shop.currencyCode,
+    totalAmount: order.totalPriceSet.shopMoney.amount,
     shipping: delivery ? formatMoney({ amount: String(delivery.price), currencyCode: shop.currencyCode }) : "",
   };
 }

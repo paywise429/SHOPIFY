@@ -22,6 +22,10 @@
   endif
 
   assign ts_key = app_defaults.antispam.value.ts
+  assign leads_on = false
+  if app_defaults.leads.value.e == 1
+    assign leads_on = true
+  endif
   assign ui = app_defaults.variant_ui.value
   assign size_names = 'size,taille,pointure,مقاس,المقاس,المقاسات' | split: ','
   assign color_names = 'color,colour,couleur,لون,اللون,الألوان' | split: ','
@@ -68,6 +72,8 @@
       "redirectUrl": {{ block.settings.redirect_url | json }},
       "buttonText": {{ button_text | json }},
       "productId": {{ product.id | json }},
+      "productTitle": {{ product.title | json }},
+      "leadEndpoint": "/apps/cod-form/lead",
       "variants": [
         {%- for v in product.variants -%}
           {"id": {{ v.id | json }}, "title": {{ v.title | json }}, "price": {{ v.price | json }}, "available": {{ v.available | json }}, "options": {{ v.options | json }}, "media": {{ v.featured_media.id | json }}, "image": {%- if v.featured_image -%}{{ v.featured_image | image_url: width: 600 | json }}{%- else -%}null{%- endif -%}}{%- unless forloop.last -%},{%- endunless -%}
@@ -160,6 +166,9 @@
       <label class="dzcod__label" for="dzcod-phone-{{ uid }}">رقم الهاتف <span aria-hidden="true">*</span></label>
       <input class="dzcod__input" id="dzcod-phone-{{ uid }}" name="phone" type="tel" inputmode="tel" dir="ltr" autocomplete="tel" placeholder="05XXXXXXXX" required maxlength="20" aria-describedby="dzcod-phone-{{ uid }}-err">
       <p class="dzcod__error" id="dzcod-phone-{{ uid }}-err" data-dzcod-error="phone"></p>
+      {%- if leads_on -%}
+        <p class="dzcod__notice">نحفظ اسمك ورقمك لنتمكن من مساعدتك في إتمام طلبك.</p>
+      {%- endif -%}
     </div>
 
     <div class="dzcod__row">
@@ -220,6 +229,9 @@
     <button type="submit" class="dzcod__submit" data-dzcod-submit>{{ button_text | escape }}</button>
   </form>
   <div class="dzcod__success" role="status" tabindex="-1" hidden data-dzcod-success></div>
+  {%- if leads_on -%}
+    <script src="{{ 'cod-form-leads.js' | asset_url }}" defer></script>
+  {%- endif -%}
   {%- if show_img or sync_gallery -%}
     <script src="{{ 'cod-form-media.js' | asset_url }}" defer></script>
   {%- endif -%}

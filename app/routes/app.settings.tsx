@@ -65,6 +65,7 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   const syncThemeGallery = fd.get("syncThemeGallery") !== null;
   const dupCheckEnabled = fd.get("dupCheckEnabled") !== null;
   const rateLimitEnabled = fd.get("rateLimitEnabled") !== null;
+  const leadsEnabled = fd.get("leadsEnabled") !== null;
   const phoneBlocklist = String(fd.get("phoneBlocklist") ?? "").trim();
   const turnstileSiteKey = str("turnstileSiteKey");
   const turnstileSecret = str("turnstileSecret");
@@ -117,6 +118,7 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
     syncThemeGallery,
     dupCheckEnabled,
     rateLimitEnabled,
+    leadsEnabled,
     phoneBlocklist: phoneBlocklist || null,
     turnstileSiteKey: turnstileSiteKey || null,
     ...(telegramTokenEnc ? { telegramTokenEnc } : {}),
@@ -132,6 +134,7 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
     showFormImage,
     syncThemeGallery,
     turnstileSiteKey,
+    leadsEnabled,
   });
   return syncError
     ? { intent: "save", ok: true, warning: `Saved, but storefront defaults were not published: ${syncError}` }
@@ -275,6 +278,18 @@ export default function SettingsPage() {
               value="on"
               details="Best effort: works with Dawn and most themes that tag gallery media with their media ID."
               {...(s.syncThemeGallery ? { checked: true } : {})}
+            ></s-switch>
+          </s-stack>
+        </s-section>
+
+        <s-section heading="Abandoned-form capture">
+          <s-stack direction="block" gap="base">
+            <s-switch
+              label="Save partially filled forms as leads"
+              name="leadsEnabled"
+              value="on"
+              details="Once a valid phone number is typed, name, phone, wilaya and product are saved (shown in Leads). The form shows a one-line notice. Leads are deleted after 90 days."
+              {...(s.leadsEnabled ? { checked: true } : {})}
             ></s-switch>
           </s-stack>
         </s-section>

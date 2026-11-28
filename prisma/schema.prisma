@@ -73,11 +73,16 @@ model Setting {
   telegramTokenEnc   String?
   telegramChatId     String?
   telegramTemplate   String?
+  // External webhook / API forwarding (no internal CRM).
   crmEnabled         Boolean  @default(false)
   crmUrl             String?
   crmMethod          String   @default("POST")
-  crmHeadersEnc      String?
-  crmPayloadTemplate String?
+  crmHeadersEnc      String? // encrypted JSON {"name","value"} custom header (e.g. API key)
+  crmPayloadTemplate String? // unused: payloads use a fixed JSON schema
+  webhookSecretEnc   String? // encrypted HMAC signing secret
+  webhookSendOrders  Boolean  @default(true)
+  webhookSendLeads   Boolean  @default(false)
+  leadsEnabled       Boolean  @default(false)
   hideBuyButton      Boolean  @default(true)
   shippingEnabled    Boolean  @default(false)
   deliveryMode       String   @default("both") // home | desk | both
@@ -107,4 +112,47 @@ model ShippingRate {
   updatedAt  DateTime @updatedAt
 
   @@unique([shop, wilayaCode])
+}
+
+// Partially filled form (valid phone entered). One row per form render (clientToken).
+model Lead {
+  id           String    @id @default(cuid())
+  shop         String
+  clientToken  String    @unique
+  name         String?
+  phone        String
+  wilayaCode   String?
+  commune      String?
+  productId    String?
+  productTitle String?
+  variantId    String?
+  status       String    @default("open") // open | converted
+  orderName    String?
+  notifiedAt   DateTime? // when the lead.abandoned webhook was queued
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([shop, createdAt])
+  @@index([shop, phone])
+  @@index([status, createdAt])
+}
+
+// Outgoing webhook deliveries; processed by a DB-backed retry loop.
+model WebhookDelivery {
+  id            String   @id @default(cuid())
+  shop          String
+  event         String // order.created | lead.abandoned
+  payload       Json
+  status        String   @default("pending") // pending | sending | ok | failed
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  lastStatus    Int?
+  lastError     String?
+  orderLogId    String?
+  leadId        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([shop, createdAt])
 }

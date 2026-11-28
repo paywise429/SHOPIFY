@@ -15,6 +15,9 @@ import {
   verifyTurnstile,
 } from "../lib/antispam.server";
 import { decrypt } from "../lib/crypto.server";
+import { markLeadsConverted } from "../models/leads.server";
+import { enqueueWebhook, getWebhookConfig } from "../services/webhooks.server";
+import { orderCreatedPayload } from "../lib/webhook-payloads";
 import { createCodOrder } from "../services/draft-order.server";
 import { notifyTelegramForOrder } from "../services/telegram.server";
 import { getShippingQuote } from "../models/shipping.server";
@@ -190,6 +193,36 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       total: order.total,
       warning,
     });
+
+    // Also non-blocking: close the abandoned-form lead and forward to the external CRM / API.
+    const logRef = log.id;
+    void (async () => {
+      await markLeadsConverted(shop, data.clientToken, data.phone, order.orderName);
+      const cfg = await getWebhookConfig(shop);
+      if (!cfg?.sendOrders) return;
+      const payload = orderCreatedPayload({
+        shop,
+        orderId: order.orderId,
+        orderName: order.orderName,
+        totalAmount: order.totalAmount,
+        currencyCode: order.currencyCode,
+        flags: [...flags],
+        name: data.name,
+        phone: data.phone,
+        location: data.location,
+        delivery,
+        productId: order.productId,
+        productTitle: order.productTitle,
+        variantId: order.variantId,
+        variantTitle: order.variantTitle,
+        size: order.size,
+        color: order.color,
+        quantity: data.quantity,
+        unitPrice: order.unitPrice,
+      });
+      await enqueueWebhook(shop, "order.created", payload, { orderLogId: logRef });
+    })().catch((e) => console.error(`[cod-form] post-order tasks failed for ${shop}: ${String(e)}`));
+
     return json({ ok: true, orderName: order.orderName });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

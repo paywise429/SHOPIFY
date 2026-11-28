@@ -30,6 +30,7 @@ function init(root) {
   const MSG = cfg.msg;
   const f = (n) => form.elements.namedItem(n);
   const token = uuid();
+  root.dataset.dzcodToken = token;
   const t0 = Date.now();
   const ts = $(".cf-turnstile");
   if (ts && !window.turnstile) {

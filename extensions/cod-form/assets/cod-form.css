@@ -57,6 +57,7 @@
 .dzcod__input:disabled { background: #f4f4f5; }
 .dzcod__error { margin: 0; min-height: 0; color: var(--dzcod-error); font-size: 0.85rem; }
 .dzcod__error:empty { display: none; }
+.dzcod__notice { margin: 0; font-size: 0.8rem; color: #71717a; }
 .dzcod__hp { position: absolute !important; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .dzcod__qty-row, .dzcod__summary { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .dzcod__qty { display: inline-flex; align-items: center; border: 1px solid var(--dzcod-border); border-radius: var(--dzcod-radius); overflow: hidden; }
