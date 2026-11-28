@@ -1,4 +1,5 @@
 import type { DzLocation } from "./algeria.server";
+import { DELIVERY_LABELS, type DeliveryType } from "./defaults";
 
 // Formatting of COD orders for Algerian couriers (Latin names first, Arabic kept).
 
@@ -9,7 +10,11 @@ export interface FormatInput {
   note: string;
   clientToken: string;
   location: DzLocation;
+  /** Present only when per-wilaya shipping is enabled. */
+  shipping?: { type: DeliveryType; price: number; currencyCode: string };
 }
+
+export const deliveryLabel = (t: DeliveryType) => `${DELIVERY_LABELS[t].fr} (${DELIVERY_LABELS[t].ar})`;
 
 /** +213550123456 -> 0550123456 */
 export const localPhone = (e164: string) => "0" + e164.replace(/^\+213/, "");
@@ -48,6 +53,9 @@ export function formatNote(o: FormatInput): string {
     `Commune: ${communeLabel(l)}`,
     `Tel: ${displayPhone(o.phone)}`,
     `Adresse: ${o.address || "-"}`,
+    ...(o.shipping
+      ? [`Livraison: ${deliveryLabel(o.shipping.type)} - ${o.shipping.price} ${o.shipping.currencyCode}`]
+      : []),
     ...(o.note ? [`Note client: ${o.note}`] : []),
   ].join("\n");
 }
@@ -58,6 +66,7 @@ export function formatAttributes(o: FormatInput) {
     { key: "Wilaya", value: wilayaLabel(l) },
     { key: "Commune", value: communeLabel(l) },
     { key: "Phone", value: displayPhone(o.phone) },
+    ...(o.shipping ? [{ key: "Delivery", value: deliveryLabel(o.shipping.type) }] : []),
     { key: "wilaya_code", value: l.wilayaCode },
     { key: "clientToken", value: o.clientToken },
   ];

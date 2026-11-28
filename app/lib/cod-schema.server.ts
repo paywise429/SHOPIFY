@@ -18,6 +18,7 @@ export const codSubmissionSchema = z
     commune: z.string().trim().min(1).max(100),
     address: z.string().trim().max(200).optional().default(""),
     note: z.string().trim().max(500).optional().default(""),
+    delivery: z.enum(["home", "desk"]).optional().default("home"),
   })
   .transform((v, ctx) => {
     const phone = normalizeDzPhone(v.phone);
@@ -40,4 +41,5 @@ export const FIELD_ERRORS: Record<string, string> = {
   commune: "يرجى اختيار البلدية",
   quantity: "الكمية غير صحيحة",
   variantId: "هذا الخيار غير متوفر حالياً",
+  delivery: "طريقة التوصيل هذه غير متاحة لهذه الولاية",
 };

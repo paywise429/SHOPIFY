@@ -14,6 +14,8 @@ export const SAMPLE_VARS: TelegramVars = {
   product: "Test product <demo>",
   variant: "M / Red",
   quantity: "2",
+  delivery: "توصيل للمنزل",
+  shipping: "400.00 DZD",
   total: "6,000.00 DZD",
   note: "رسالة تجريبية",
 };

@@ -3,7 +3,7 @@ client_id = ""
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_products,write_orders,write_draft_orders"
+scopes = "read_products,write_orders,write_draft_orders,write_app_proxy"
 
 [build]
 # Lets `shopify app dev` rewrite application/redirect/app-proxy URLs to the tunnel.

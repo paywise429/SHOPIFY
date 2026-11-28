@@ -6,6 +6,8 @@ import { codSubmissionSchema, FIELD_ERRORS } from "../lib/cod-schema.server";
 import { rateLimit } from "../lib/rate-limit.server";
 import { createCodOrder } from "../services/draft-order.server";
 import { notifyTelegramForOrder } from "../services/telegram.server";
+import { getShippingQuote } from "../models/shipping.server";
+import { DELIVERY_LABELS } from "../lib/defaults";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -43,6 +45,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
   const data = result.data;
 
+  // Delivery price comes from the DB, never from the storefront.
+  const quote = await getShippingQuote(shop, data.location.wilayaCode, data.delivery);
+  if (quote.enabled && quote.price == null) {
+    return json({ ok: false, errors: { delivery: FIELD_ERRORS.delivery } }, 422);
+  }
+  const delivery = quote.enabled && quote.price != null ? { type: quote.type, price: quote.price } : undefined;
+
   // Idempotency: same clientToken returns the earlier result.
   let log = await prisma.orderLog.findUnique({ where: { clientToken: data.clientToken } });
   if (log && log.shop !== shop) return json({ ok: false, error: "invalid_token" }, 409);
@@ -70,7 +79,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   try {
-    const order = await createCodOrder(admin, data);
+    const order = await createCodOrder(admin, data, delivery);
     if (!order.ok) {
       await prisma.orderLog.update({
         where: { id: log.id },
@@ -102,6 +111,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       product: order.productTitle,
       variant: order.variantTitle === "Default Title" ? "-" : order.variantTitle,
       quantity: String(data.quantity),
+      delivery: delivery ? DELIVERY_LABELS[delivery.type].ar : "-",
+      shipping: order.shipping,
       total: order.total,
       note: data.note,
     });

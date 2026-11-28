@@ -46,6 +46,15 @@ function init(root) {
   const submit = $("[data-dzcod-submit]");
   const success = $("[data-dzcod-success]");
   const varBox = $("[data-dzcod-variants]");
+  const ship = cfg.shipping && cfg.shipping.e ? cfg.shipping : null;
+  const shipBox = $("[data-dzcod-delivery]");
+  const shipEl = $("[data-dzcod-ship]");
+  const radio = (t) => form.querySelector('[name=delivery][value="' + t + '"]');
+  const rate = (t) => {
+    const v = ship && (ship[t[0]] || {})[wilayaSel.value];
+    return v == null ? null : v;
+  };
+  if (ship) shipBox.hidden = $("[data-dzcod-ship-row]").hidden = false;
   let wilayas = null;
   let variant = variants.find((v) => v.id === cfg.selectedVariantId) || variants[0] || null;
 
@@ -72,35 +81,37 @@ function init(root) {
   };
 
   const render = () => {
-    total.textContent = fmt.format(((variant ? variant.price : 0) * qty()) / 100);
+    let fee = 0;
+    let noShip = false;
+    if (ship) {
+      const w = wilayaSel.value;
+      ["home", "desk"].forEach((t) => {
+        const r = rate(t);
+        radio(t).disabled = !!w && r == null;
+        $('[data-dzcod-price="' + t + '"]').textContent = !w ? "" : r == null ? MSG.na : fmt.format(r);
+      });
+      let sel = form.querySelector("[name=delivery]:checked");
+      if (!sel || sel.disabled) {
+        sel = ["home", "desk"].map(radio).find((e) => !e.disabled) || null;
+        if (sel) sel.checked = true;
+      }
+      const r = w && sel ? rate(sel.value) : null;
+      noShip = !!w && r == null;
+      fee = r || 0;
+      shipEl.textContent = !w ? MSG.pickWilaya : r == null ? MSG.na : fmt.format(r);
+    }
+    total.textContent = fmt.format(((variant ? variant.price : 0) * qty()) / 100 + fee);
     const soldOut = !!variant && !variant.available;
-    status.textContent = !variant ? MSG.variant : soldOut ? MSG.soldOut : "";
-    status.classList.toggle("dzcod__status--warn", soldOut);
-    submit.disabled = !variant;
+    status.textContent = !variant ? MSG.variant : noShip ? MSG.noShip : soldOut ? MSG.soldOut : "";
+    status.classList.toggle("dzcod__status--warn", soldOut && !noShip);
+    submit.disabled = !variant || noShip;
   };
 
-  if (varBox && variants.length > 1) {
-    (cfg.options || []).forEach((name, i) => {
-      const values = [...new Set(variants.map((v) => v.options[i]))];
-      const id = "dzcod-opt-" + i + "-" + token.slice(0, 8);
-      const wrap = document.createElement("div");
-      wrap.className = "dzcod__field";
-      const label = document.createElement("label");
-      label.className = "dzcod__label";
-      label.htmlFor = id;
-      label.textContent = name;
-      const sel = document.createElement("select");
-      sel.className = "dzcod__input";
-      sel.id = id;
-      sel.dataset.dzcodOption = i;
-      values.forEach((val) => sel.appendChild(opt(val, val)));
-      if (variant) sel.value = variant.options[i];
-      wrap.append(label, sel);
-      varBox.appendChild(wrap);
-    });
+  if (varBox) {
+    const sels = [...varBox.querySelectorAll("select")];
+    if (variant) sels.forEach((sel, i) => { sel.value = variant.options[i]; });
     varBox.addEventListener("change", () => {
-      const chosen = [...varBox.querySelectorAll("select")].map((s) => s.value);
-      variant = variants.find((v) => chosen.every((val, i) => v.options[i] === val)) || null;
+      variant = variants.find((v) => sels.every((sel, i) => v.options[i] === sel.value)) || null;
       render();
     });
   }
@@ -112,6 +123,7 @@ function init(root) {
     render();
   });
   qtyEl.addEventListener("input", render);
+  if (shipBox) shipBox.addEventListener("change", render);
   qtyEl.addEventListener("blur", () => { qtyEl.value = qty(); render(); });
 
   const ensureData = () => {
@@ -144,12 +156,13 @@ function init(root) {
     communeSel.disabled = !w;
     if (w) w.m.forEach((c) => communeSel.appendChild(opt(c[0], c[0])));
     setError("wilaya", "");
+    render();
   });
 
   form.addEventListener("input", (e) => { if (e.target.name) setError(e.target.name, ""); });
 
   const showErrors = (errors) => {
-    FIELDS.forEach((k) => setError(k, errors[k]));
+    FIELDS.concat("delivery").forEach((k) => setError(k, errors[k]));
     const input = f(Object.keys(errors)[0] || "");
     if (input && input.focus) input.focus();
   };
@@ -194,6 +207,7 @@ function init(root) {
       address: f("address").value.trim(),
       note: f("note").value.trim(),
       website: f("website").value,
+      delivery: ship ? (form.querySelector("[name=delivery]:checked") || {}).value || "home" : "home",
     });
 
     fetch(cfg.endpoint, {

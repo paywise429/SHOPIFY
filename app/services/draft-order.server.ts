@@ -1,6 +1,7 @@
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import type { CodSubmission } from "../lib/cod-schema.server";
-import { formatAttributes, formatNote, formatShippingAddress } from "../lib/order-format";
+import { formatAttributes, formatNote, formatShippingAddress, type FormatInput } from "../lib/order-format";
+import { DELIVERY_LABELS, type DeliveryType } from "../lib/defaults";
 
 const VARIANT_QUERY = `#graphql
   query DzCodVariant($id: ID!) {
@@ -11,6 +12,9 @@ const VARIANT_QUERY = `#graphql
       product {
         title
       }
+    }
+    shop {
+      currencyCode
     }
   }`;
 
@@ -64,6 +68,7 @@ export type CreateOrderResult =
       productTitle: string;
       variantTitle: string;
       total: string;
+      shipping: string;
     }
   | { ok: false; reason: "variant_unavailable" | "shopify_error"; error: string };
 
@@ -80,13 +85,29 @@ const formatMoney = ({ amount, currencyCode }: { amount: string; currencyCode: s
 const fmtErrors = (errors: UserError[]) =>
   errors.map((e) => `${(e.field ?? []).join(".")}: ${e.message}`).join("; ");
 
-function buildInput(s: CodSubmission, variantGid: string, safeMode: boolean) {
+type Shipping = NonNullable<FormatInput["shipping"]>;
+
+function buildInput(s: CodSubmission & { shipping?: Shipping }, variantGid: string, safeMode: boolean) {
+  const ship = s.shipping;
   return {
     lineItems: [{ variantId: variantGid, quantity: s.quantity }],
     // In safe mode (retry after userErrors) drop fields Shopify may reject.
     ...(safeMode ? {} : { phone: s.phone }),
     note: formatNote(s),
-    tags: ["COD", "dz-cod-form", `wilaya-${s.location.wilayaCode}`],
+    tags: [
+      "COD",
+      "dz-cod-form",
+      `wilaya-${s.location.wilayaCode}`,
+      ...(ship ? [ship.type === "home" ? "home-delivery" : "stop-desk"] : []),
+    ],
+    ...(ship
+      ? {
+          shippingLine: {
+            title: `${DELIVERY_LABELS[ship.type].fr} - ${DELIVERY_LABELS[ship.type].ar}`,
+            priceWithCurrency: { amount: ship.price.toFixed(2), currencyCode: ship.currencyCode },
+          },
+        }
+      : {}),
     customAttributes: formatAttributes(s),
     shippingAddress: formatShippingAddress(s, !safeMode),
   };
@@ -99,6 +120,7 @@ type VariantData = {
     availableForSale: boolean;
     product: { title: string };
   } | null;
+  shop: { currencyCode: string };
 };
 type CreateData = {
   draftOrderCreate: { draftOrder: { id: string } | null; userErrors: UserError[] };
@@ -118,13 +140,19 @@ type CompleteData = {
 
 export async function createCodOrder(
   admin: AdminApiContext,
-  s: CodSubmission,
+  submission: CodSubmission,
+  /** Server-computed delivery price (whole currency units); omit when shipping is disabled. */
+  delivery?: { type: DeliveryType; price: number },
 ): Promise<CreateOrderResult> {
-  const variantGid = `gid://shopify/ProductVariant/${s.variantId}`;
-  const { productVariant: v } = await gql<VariantData>(admin, VARIANT_QUERY, { id: variantGid });
+  const variantGid = `gid://shopify/ProductVariant/${submission.variantId}`;
+  const { productVariant: v, shop } = await gql<VariantData>(admin, VARIANT_QUERY, { id: variantGid });
   if (!v || !v.availableForSale) {
-    return { ok: false, reason: "variant_unavailable", error: `Variant ${s.variantId} unavailable` };
+    return { ok: false, reason: "variant_unavailable", error: `Variant ${submission.variantId} unavailable` };
   }
+  const s = {
+    ...submission,
+    ...(delivery ? { shipping: { ...delivery, currencyCode: shop.currencyCode } } : {}),
+  };
 
   let created = await gql<CreateData>(admin, DRAFT_CREATE, {
     input: buildInput(s, variantGid, false),
@@ -159,5 +187,6 @@ export async function createCodOrder(
     productTitle: v.product.title,
     variantTitle: v.title,
     total: formatMoney(order.totalPriceSet.shopMoney),
+    shipping: delivery ? formatMoney({ amount: String(delivery.price), currencyCode: shop.currencyCode }) : "",
   };
 }

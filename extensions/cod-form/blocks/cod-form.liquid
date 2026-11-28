@@ -42,13 +42,13 @@
       "redirectUrl": {{ block.settings.redirect_url | json }},
       "buttonText": {{ button_text | json }},
       "productId": {{ product.id | json }},
-      "options": {{ product.options | json }},
       "variants": [
         {%- for v in product.variants -%}
           {"id": {{ v.id | json }}, "title": {{ v.title | json }}, "price": {{ v.price | json }}, "available": {{ v.available | json }}, "options": {{ v.options | json }}}{%- unless forloop.last -%},{%- endunless -%}
         {%- endfor -%}
       ],
       "selectedVariantId": {{ product.selected_or_first_available_variant.id | json }},
+      "shipping": {{ app.metafields.dzcod.shipping.value | json }},
       "msg": {
         "name": "يرجى إدخال الاسم الكامل",
         "phone": "رقم الهاتف غير صحيح. مثال: 0550123456",
@@ -65,6 +65,9 @@
         "busy": "طلبك قيد المعالجة. انتظر لحظة ثم أعد المحاولة.",
         "unavailable": "خدمة الطلبات غير متاحة حالياً. يرجى المحاولة لاحقاً.",
         "preview": "لا يمكن إرسال الطلبات من رابط المعاينة (shopifypreview.com). افتح المنتج من نطاق المتجر.",
+        "noShip": "التوصيل غير متاح لهذه الولاية حالياً.",
+        "pickWilaya": "اختر الولاية",
+        "na": "غير متاح",
         "rate": "لقد أرسلت عدة طلبات. يرجى المحاولة بعد قليل.",
         "success": "شكراً! تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيد الطلب.",
         "orderNo": "رقم الطلب: "
@@ -77,7 +80,18 @@
     {%- endif -%}
 
     {%- if has_variants -%}
-      <div class="dzcod__variants" data-dzcod-variants></div>
+      <div class="dzcod__variants" data-dzcod-variants>
+        {%- for option in product.options_with_values -%}
+          <div class="dzcod__field">
+            <label class="dzcod__label" for="dzcod-opt-{{ forloop.index0 }}-{{ uid }}">{{ option.name | escape }}</label>
+            <select class="dzcod__input" id="dzcod-opt-{{ forloop.index0 }}-{{ uid }}">
+              {%- for value in option.values -%}
+                <option value="{{ value | escape }}">{{ value | escape }}</option>
+              {%- endfor -%}
+            </select>
+          </div>
+        {%- endfor -%}
+      </div>
     {%- endif -%}
 
     <div class="dzcod__field">
@@ -124,6 +138,13 @@
       <input id="dzcod-website-{{ uid }}" name="website" type="text" tabindex="-1" autocomplete="off">
     </div>
 
+    <fieldset class="dzcod__delivery" hidden data-dzcod-delivery>
+      <legend class="dzcod__label">طريقة التوصيل</legend>
+      <label class="dzcod__radio"><input type="radio" name="delivery" value="home" checked><span>توصيل للمنزل</span><span class="dzcod__price" data-dzcod-price="home"></span></label>
+      <label class="dzcod__radio"><input type="radio" name="delivery" value="desk"><span>التوصيل للمكتب (Stop desk)</span><span class="dzcod__price" data-dzcod-price="desk"></span></label>
+      <p class="dzcod__error" data-dzcod-error="delivery"></p>
+    </fieldset>
+
     <div class="dzcod__qty-row">
       <span class="dzcod__label" id="dzcod-qty-{{ uid }}-label">الكمية</span>
       <div class="dzcod__qty" role="group" aria-labelledby="dzcod-qty-{{ uid }}-label">
@@ -133,6 +154,10 @@
       </div>
     </div>
 
+    <div class="dzcod__summary dzcod__summary--ship" hidden data-dzcod-ship-row>
+      <span>التوصيل</span>
+      <span class="dzcod__price" data-dzcod-ship></span>
+    </div>
     <div class="dzcod__summary">
       <span>المجموع</span>
       <strong class="dzcod__total" data-dzcod-total aria-live="polite">{{ product.selected_or_first_available_variant.price | money }}</strong>

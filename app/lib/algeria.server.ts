@@ -31,3 +31,7 @@ export function findLocation(code: string, commune: string): DzLocation | null {
     communeFr: c[1],
   };
 }
+
+/** All 58 wilayas, ordered by code (for admin screens). */
+export const listWilayas = () =>
+  (raw as Wilaya[]).map((w) => ({ code: w.c, ar: w.n, fr: w.f }));
