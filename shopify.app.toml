@@ -5,9 +5,16 @@ client_id = ""
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 scopes = "read_products,write_orders,write_draft_orders"
 
+[build]
+# Lets `shopify app dev` rewrite application/redirect/app-proxy URLs to the tunnel.
+automatically_update_urls_on_dev = true
+include_config_on_deploy = true
+
 # Storefront /apps/cod-form/* -> <app url>/proxy/*
+# Must be an absolute URL; `shopify app dev` replaces the host with the tunnel
+# and `shopify app deploy` publishes it (set the host to your production URL).
 [app_proxy]
-url = "/proxy"
+url = "https://example.com/proxy"
 subpath = "cod-form"
 prefix = "apps"
 
