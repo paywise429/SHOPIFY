@@ -3,7 +3,13 @@ client_id = ""
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "write_products"
+scopes = "read_products,write_orders,write_draft_orders"
+
+# Storefront /apps/cod-form/* -> <app url>/proxy/*
+[app_proxy]
+url = "/proxy"
+subpath = "cod-form"
+prefix = "apps"
 
 [webhooks]
 api_version = "2026-10"

@@ -1,0 +1,160 @@
+{%- liquid
+  assign uid = block.id | handleize
+  assign has_variants = true
+  if product.has_only_default_variant
+    assign has_variants = false
+  endif
+-%}
+{%- if block.settings.hide_buy_buttons and block.settings.hide_selectors != blank -%}
+  <style>
+    {{ block.settings.hide_selectors | strip_html | remove: '{' | remove: '}' }} { display: none !important; }
+  </style>
+{%- endif -%}
+<div
+  class="dzcod"
+  dir="rtl"
+  lang="ar"
+  style="--dzcod-primary: {{ block.settings.primary_color }};"
+  data-dzcod
+  {{ block.shopify_attributes }}
+>
+  <script type="application/json" data-dzcod-config>
+    {
+      "endpoint": "/apps/cod-form/submit",
+      "dataUrl": {{ 'algeria.json' | asset_url | json }},
+      "currency": {{ cart.currency.iso_code | json }},
+      "redirectUrl": {{ block.settings.redirect_url | json }},
+      "buttonText": {{ block.settings.button_text | json }},
+      "productId": {{ product.id | json }},
+      "options": {{ product.options | json }},
+      "variants": [
+        {%- for v in product.variants -%}
+          {"id": {{ v.id | json }}, "title": {{ v.title | json }}, "price": {{ v.price | json }}, "available": {{ v.available | json }}, "options": {{ v.options | json }}}{%- unless forloop.last -%},{%- endunless -%}
+        {%- endfor -%}
+      ],
+      "selectedVariantId": {{ product.selected_or_first_available_variant.id | json }}
+    }
+  </script>
+  <form class="dzcod__form" novalidate data-dzcod-form>
+    {%- if block.settings.heading != blank -%}
+      <h3 class="dzcod__title">{{ block.settings.heading | escape }}</h3>
+    {%- endif -%}
+
+    {%- if has_variants -%}
+      <div class="dzcod__variants" data-dzcod-variants></div>
+    {%- endif -%}
+
+    <div class="dzcod__field">
+      <label class="dzcod__label" for="dzcod-name-{{ uid }}">الاسم الكامل <span aria-hidden="true">*</span></label>
+      <input class="dzcod__input" id="dzcod-name-{{ uid }}" name="name" type="text" autocomplete="name" required maxlength="100" aria-describedby="dzcod-name-{{ uid }}-err">
+      <p class="dzcod__error" id="dzcod-name-{{ uid }}-err" data-dzcod-error="name"></p>
+    </div>
+
+    <div class="dzcod__field">
+      <label class="dzcod__label" for="dzcod-phone-{{ uid }}">رقم الهاتف <span aria-hidden="true">*</span></label>
+      <input class="dzcod__input" id="dzcod-phone-{{ uid }}" name="phone" type="tel" inputmode="tel" dir="ltr" autocomplete="tel" placeholder="05XXXXXXXX" required maxlength="20" aria-describedby="dzcod-phone-{{ uid }}-err">
+      <p class="dzcod__error" id="dzcod-phone-{{ uid }}-err" data-dzcod-error="phone"></p>
+    </div>
+
+    <div class="dzcod__row">
+      <div class="dzcod__field">
+        <label class="dzcod__label" for="dzcod-wilaya-{{ uid }}">الولاية <span aria-hidden="true">*</span></label>
+        <select class="dzcod__input" id="dzcod-wilaya-{{ uid }}" name="wilaya" required aria-describedby="dzcod-wilaya-{{ uid }}-err">
+          <option value="">اختر الولاية</option>
+        </select>
+        <p class="dzcod__error" id="dzcod-wilaya-{{ uid }}-err" data-dzcod-error="wilaya"></p>
+      </div>
+      <div class="dzcod__field">
+        <label class="dzcod__label" for="dzcod-commune-{{ uid }}">البلدية <span aria-hidden="true">*</span></label>
+        <select class="dzcod__input" id="dzcod-commune-{{ uid }}" name="commune" required disabled aria-describedby="dzcod-commune-{{ uid }}-err">
+          <option value="">اختر البلدية</option>
+        </select>
+        <p class="dzcod__error" id="dzcod-commune-{{ uid }}-err" data-dzcod-error="commune"></p>
+      </div>
+    </div>
+
+    <div class="dzcod__field">
+      <label class="dzcod__label" for="dzcod-address-{{ uid }}">العنوان بالتفصيل (اختياري)</label>
+      <input class="dzcod__input" id="dzcod-address-{{ uid }}" name="address" type="text" autocomplete="street-address" maxlength="200">
+    </div>
+
+    <div class="dzcod__field">
+      <label class="dzcod__label" for="dzcod-note-{{ uid }}">ملاحظة (اختياري)</label>
+      <textarea class="dzcod__input" id="dzcod-note-{{ uid }}" name="note" rows="2" maxlength="500"></textarea>
+    </div>
+
+    <div class="dzcod__hp" aria-hidden="true">
+      <label for="dzcod-website-{{ uid }}">Website</label>
+      <input id="dzcod-website-{{ uid }}" name="website" type="text" tabindex="-1" autocomplete="off">
+    </div>
+
+    <div class="dzcod__qty-row">
+      <span class="dzcod__label" id="dzcod-qty-{{ uid }}-label">الكمية</span>
+      <div class="dzcod__qty" role="group" aria-labelledby="dzcod-qty-{{ uid }}-label">
+        <button type="button" class="dzcod__qty-btn" data-dzcod-qty="-1" aria-label="إنقاص الكمية">−</button>
+        <input class="dzcod__qty-input" name="quantity" type="number" inputmode="numeric" min="1" max="99" value="1" aria-labelledby="dzcod-qty-{{ uid }}-label">
+        <button type="button" class="dzcod__qty-btn" data-dzcod-qty="1" aria-label="زيادة الكمية">+</button>
+      </div>
+    </div>
+
+    <div class="dzcod__summary">
+      <span>المجموع</span>
+      <strong class="dzcod__total" data-dzcod-total aria-live="polite">{{ product.selected_or_first_available_variant.price | money }}</strong>
+    </div>
+
+    <p class="dzcod__status" role="alert" data-dzcod-status></p>
+
+    <button type="submit" class="dzcod__submit" data-dzcod-submit>{{ block.settings.button_text | escape }}</button>
+  </form>
+  <div class="dzcod__success" role="status" tabindex="-1" hidden data-dzcod-success></div>
+</div>
+
+{% schema %}
+{
+  "name": "DZ COD Form",
+  "target": "section",
+  "enabled_on": {
+    "templates": ["product"]
+  },
+  "javascript": "cod-form.js",
+  "stylesheet": "cod-form.css",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Heading",
+      "default": "اطلب الآن والدفع عند الاستلام"
+    },
+    {
+      "type": "text",
+      "id": "button_text",
+      "label": "Button text",
+      "default": "تأكيد الطلب"
+    },
+    {
+      "type": "color",
+      "id": "primary_color",
+      "label": "Primary color",
+      "default": "#16a34a"
+    },
+    {
+      "type": "checkbox",
+      "id": "hide_buy_buttons",
+      "label": "Hide native Add to cart / Buy now buttons",
+      "default": true
+    },
+    {
+      "type": "textarea",
+      "id": "hide_selectors",
+      "label": "CSS selectors to hide",
+      "info": "Comma-separated. Used when the option above is on.",
+      "default": "form[action*=\"/cart/add\"] [type=submit], .shopify-payment-button, .product-form__buttons, .product-form__submit, product-form .product-form__buttons, .product__submit, .add-to-cart, .btn--add-to-cart, button[name=\"add\"]"
+    },
+    {
+      "type": "url",
+      "id": "redirect_url",
+      "label": "Redirect after success (optional)"
+    }
+  ]
+}
+{% endschema %}

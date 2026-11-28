@@ -32,3 +32,22 @@ model Session {
   refreshToken        String?
   refreshTokenExpires DateTime?
 }
+
+// One row per storefront submission. Status values: pending | ok | failed | skipped
+model OrderLog {
+  id               String   @id @default(cuid())
+  shop             String
+  clientToken      String   @unique
+  shopifyOrderId   String?
+  shopifyOrderName String?
+  payload          Json
+  shopifyStatus    String   @default("pending")
+  telegramStatus   String   @default("skipped")
+  crmStatus        String   @default("skipped")
+  lastError        String?
+  attempts         Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([shop, createdAt])
+}
