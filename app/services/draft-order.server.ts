@@ -35,6 +35,12 @@ const DRAFT_COMPLETE = `#graphql
         order {
           id
           name
+          totalPriceSet {
+            shopMoney {
+              amount
+              currencyCode
+            }
+          }
         }
       }
       userErrors {
@@ -50,7 +56,14 @@ interface UserError {
 }
 
 export type CreateOrderResult =
-  | { ok: true; orderId: string; orderName: string; productTitle: string; variantTitle: string }
+  | {
+      ok: true;
+      orderId: string;
+      orderName: string;
+      productTitle: string;
+      variantTitle: string;
+      total: string;
+    }
   | { ok: false; reason: "variant_unavailable" | "shopify_error"; error: string };
 
 async function gql<T>(admin: AdminApiContext, query: string, variables: object): Promise<T> {
@@ -59,6 +72,9 @@ async function gql<T>(admin: AdminApiContext, query: string, variables: object):
   if (!body.data) throw new Error(`GraphQL error: ${JSON.stringify(body.errors ?? "no data")}`);
   return body.data;
 }
+
+const formatMoney = ({ amount, currencyCode }: { amount: string; currencyCode: string }) =>
+  `${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencyCode}`;
 
 const fmtErrors = (errors: UserError[]) =>
   errors.map((e) => `${(e.field ?? []).join(".")}: ${e.message}`).join("; ");
@@ -109,7 +125,13 @@ type CreateData = {
 };
 type CompleteData = {
   draftOrderComplete: {
-    draftOrder: { order: { id: string; name: string } | null } | null;
+    draftOrder: {
+      order: {
+        id: string;
+        name: string;
+        totalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
+      } | null;
+    } | null;
     userErrors: UserError[];
   };
 };
@@ -156,5 +178,6 @@ export async function createCodOrder(
     orderName: order.name,
     productTitle: v.product.title,
     variantTitle: v.title,
+    total: formatMoney(order.totalPriceSet.shopMoney),
   };
 }

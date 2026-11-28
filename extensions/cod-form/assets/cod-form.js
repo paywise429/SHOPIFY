@@ -6,6 +6,7 @@ const MSG = {
   wilaya: "يرجى اختيار الولاية",
   commune: "يرجى اختيار البلدية",
   variant: "هذا الخيار غير متوفر حالياً",
+  soldOut: "قد لا يكون هذا الخيار متوفراً حالياً. يمكنك إرسال الطلب وسنؤكد التوفر عند الاتصال بك.",
   pick: "اختر الولاية",
   loading: "جارٍ التحميل…",
   dataError: "تعذّر تحميل قائمة الولايات. أعد تحميل الصفحة.",
@@ -87,9 +88,10 @@ function init(root) {
 
   const render = () => {
     total.textContent = fmt.format(((variant ? variant.price : 0) * qty()) / 100);
-    const off = !variant || !variant.available;
-    status.textContent = off ? MSG.variant : "";
-    submit.disabled = off;
+    const soldOut = !!variant && !variant.available;
+    status.textContent = !variant ? MSG.variant : soldOut ? MSG.soldOut : "";
+    status.classList.toggle("dzcod__status--warn", soldOut);
+    submit.disabled = !variant;
   };
 
   if (varBox && variants.length > 1) {
@@ -184,7 +186,7 @@ function init(root) {
     e.preventDefault();
     if (submit.disabled) return;
     ensureData().catch(() => {});
-    if (!variant || !variant.available) { status.textContent = MSG.variant; return; }
+    if (!variant) { status.textContent = MSG.variant; return; }
     const v = {
       name: f("name").value.trim(),
       phone: normalizePhone(f("phone").value),
@@ -198,6 +200,7 @@ function init(root) {
     submit.disabled = true;
     submit.textContent = MSG.sending;
     status.textContent = "";
+    status.classList.remove("dzcod__status--warn");
     const body = Object.assign(v, {
       clientToken: token,
       productId: cfg.productId,

@@ -59,6 +59,7 @@
 .dzcod__total { font-size: 1.2rem; direction: ltr; unicode-bidi: isolate; }
 .dzcod__status { margin: 0; color: var(--dzcod-error); font-size: 0.9rem; }
 .dzcod__status:empty { display: none; }
+.dzcod__status--warn { padding: 0.5rem 0.75rem; border-radius: var(--dzcod-radius); background: #fffbeb; color: #92400e; }
 .dzcod__submit {
   width: 100%; min-height: 50px; border: 0; border-radius: var(--dzcod-radius);
   background: var(--dzcod-primary); color: #fff; font: inherit; font-weight: 700; font-size: 1.1rem;

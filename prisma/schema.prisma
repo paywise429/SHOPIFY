@@ -51,3 +51,22 @@ model OrderLog {
 
   @@index([shop, createdAt])
 }
+
+// Per-shop app settings. *Enc fields hold AES-256-GCM ciphertext (app/lib/crypto.server.ts).
+model Setting {
+  id                 String   @id @default(cuid())
+  shop               String   @unique
+  telegramEnabled    Boolean  @default(false)
+  telegramTokenEnc   String?
+  telegramChatId     String?
+  telegramTemplate   String?
+  crmEnabled         Boolean  @default(false)
+  crmUrl             String?
+  crmMethod          String   @default("POST")
+  crmHeadersEnc      String?
+  crmPayloadTemplate String?
+  hideBuyButton      Boolean  @default(true)
+  buttonText         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}

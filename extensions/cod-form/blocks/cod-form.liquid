@@ -4,8 +4,24 @@
   if product.has_only_default_variant
     assign has_variants = false
   endif
+
+  assign app_defaults = app.metafields.dzcod
+  assign button_text = block.settings.button_text
+  if button_text == blank
+    assign button_text = app_defaults.button_text.value | default: 'تأكيد الطلب'
+  endif
+
+  assign hide_buttons = true
+  if app_defaults.hide_buy_button
+    assign hide_buttons = app_defaults.hide_buy_button.value
+  endif
+  if block.settings.hide_mode == 'hide'
+    assign hide_buttons = true
+  elsif block.settings.hide_mode == 'show'
+    assign hide_buttons = false
+  endif
 -%}
-{%- if block.settings.hide_buy_buttons and block.settings.hide_selectors != blank -%}
+{%- if hide_buttons and block.settings.hide_selectors != blank -%}
   <style>
     {{ block.settings.hide_selectors | strip_html | strip_newlines }} { display: none !important; }
   </style>
@@ -24,7 +40,7 @@
       "dataUrl": {{ 'algeria.json' | asset_url | json }},
       "currency": {{ cart.currency.iso_code | json }},
       "redirectUrl": {{ block.settings.redirect_url | json }},
-      "buttonText": {{ block.settings.button_text | json }},
+      "buttonText": {{ button_text | json }},
       "productId": {{ product.id | json }},
       "options": {{ product.options | json }},
       "variants": [
@@ -104,7 +120,7 @@
 
     <p class="dzcod__status" role="alert" data-dzcod-status></p>
 
-    <button type="submit" class="dzcod__submit" data-dzcod-submit>{{ block.settings.button_text | escape }}</button>
+    <button type="submit" class="dzcod__submit" data-dzcod-submit>{{ button_text | escape }}</button>
   </form>
   <div class="dzcod__success" role="status" tabindex="-1" hidden data-dzcod-success></div>
 </div>
@@ -129,7 +145,7 @@
       "type": "text",
       "id": "button_text",
       "label": "Button text",
-      "default": "تأكيد الطلب"
+      "info": "Leave empty to use the text from the app's Settings page."
     },
     {
       "type": "color",
@@ -138,10 +154,15 @@
       "default": "#16a34a"
     },
     {
-      "type": "checkbox",
-      "id": "hide_buy_buttons",
-      "label": "Hide native Add to cart / Buy now buttons",
-      "default": true
+      "type": "select",
+      "id": "hide_mode",
+      "label": "Native Add to cart / Buy now buttons",
+      "options": [
+        { "value": "default", "label": "Use app setting" },
+        { "value": "hide", "label": "Hide" },
+        { "value": "show", "label": "Show" }
+      ],
+      "default": "default"
     },
     {
       "type": "textarea",

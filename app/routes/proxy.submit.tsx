@@ -5,6 +5,7 @@ import prisma from "../db.server";
 import { codSubmissionSchema, FIELD_ERRORS } from "../lib/cod-schema.server";
 import { rateLimit } from "../lib/rate-limit.server";
 import { createCodOrder } from "../services/draft-order.server";
+import { notifyTelegramForOrder } from "../services/telegram.server";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -89,6 +90,20 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         lastError: null,
         attempts: { increment: 1 },
       },
+    });
+    // Non-blocking: the customer gets the response without waiting for Telegram.
+    const loc = data.location;
+    void notifyTelegramForOrder(shop, log.id, {
+      order_name: order.orderName,
+      name: data.name,
+      phone: data.phone,
+      wilaya: `${loc.wilayaCode} - ${loc.wilayaAr}`,
+      commune: loc.communeAr,
+      product: order.productTitle,
+      variant: order.variantTitle === "Default Title" ? "-" : order.variantTitle,
+      quantity: String(data.quantity),
+      total: order.total,
+      note: data.note,
     });
     return json({ ok: true, orderName: order.orderName });
   } catch (e) {
