@@ -20,6 +20,30 @@
   elsif block.settings.hide_mode == 'show'
     assign hide_buttons = false
   endif
+
+  assign ui = app_defaults.variant_ui.value
+  assign size_names = 'size,taille,pointure,مقاس,المقاس,المقاسات' | split: ','
+  assign color_names = 'color,colour,couleur,لون,اللون,الألوان' | split: ','
+  assign show_swatch = true
+  assign show_img = true
+  assign sync_gallery = true
+  if ui
+    if ui.s
+      assign size_names = ui.s
+    endif
+    if ui.c
+      assign color_names = ui.c
+    endif
+    if ui.sw == 0
+      assign show_swatch = false
+    endif
+    if ui.img == 0
+      assign show_img = false
+    endif
+    if ui.gal == 0
+      assign sync_gallery = false
+    endif
+  endif
 -%}
 {%- if hide_buttons and block.settings.hide_selectors != blank -%}
   <style>
@@ -32,6 +56,7 @@
   lang="ar"
   style="--dzcod-primary: {{ block.settings.primary_color }};"
   data-dzcod
+  data-dzcod-gallery="{{ sync_gallery }}"
   {{ block.shopify_attributes }}
 >
   <script type="application/json" data-dzcod-config>
@@ -44,7 +69,7 @@
       "productId": {{ product.id | json }},
       "variants": [
         {%- for v in product.variants -%}
-          {"id": {{ v.id | json }}, "title": {{ v.title | json }}, "price": {{ v.price | json }}, "available": {{ v.available | json }}, "options": {{ v.options | json }}}{%- unless forloop.last -%},{%- endunless -%}
+          {"id": {{ v.id | json }}, "title": {{ v.title | json }}, "price": {{ v.price | json }}, "available": {{ v.available | json }}, "options": {{ v.options | json }}, "media": {{ v.featured_media.id | json }}, "image": {%- if v.featured_image -%}{{ v.featured_image | image_url: width: 600 | json }}{%- else -%}null{%- endif -%}}{%- unless forloop.last -%},{%- endunless -%}
         {%- endfor -%}
       ],
       "selectedVariantId": {{ product.selected_or_first_available_variant.id | json }},
@@ -79,17 +104,46 @@
       <h3 class="dzcod__title">{{ block.settings.heading | escape }}</h3>
     {%- endif -%}
 
+    {%- if show_img -%}
+      {%- assign img0 = product.selected_or_first_available_variant.featured_image | default: product.featured_image -%}
+      {%- if img0 -%}
+        <img class="dzcod__img" data-dzcod-img src="{{ img0 | image_url: width: 600 }}" alt="{{ img0.alt | default: product.title | escape }}" width="600" height="{{ 600 | divided_by: img0.aspect_ratio | round }}" loading="lazy">
+      {%- endif -%}
+    {%- endif -%}
+
     {%- if has_variants -%}
       <div class="dzcod__variants" data-dzcod-variants>
         {%- for option in product.options_with_values -%}
-          <div class="dzcod__field">
-            <label class="dzcod__label" for="dzcod-opt-{{ forloop.index0 }}-{{ uid }}">{{ option.name | escape }}</label>
-            <select class="dzcod__input" id="dzcod-opt-{{ forloop.index0 }}-{{ uid }}">
+          {%- liquid
+            assign oi = forloop.index0
+            assign oname = option.name | downcase | strip
+            assign kind = 'other'
+            if size_names contains oname
+              assign kind = 'size'
+            elsif color_names contains oname
+              assign kind = 'color'
+            endif
+          -%}
+          <fieldset class="dzcod__opt dzcod__opt--{{ kind }}">
+            <legend class="dzcod__label">
+              {%- case kind -%}
+                {%- when 'size' -%}المقاس
+                {%- when 'color' -%}اللون
+                {%- else -%}{{ option.name | escape }}
+              {%- endcase -%}
+            </legend>
+            <div class="dzcod__pills">
               {%- for value in option.values -%}
-                <option value="{{ value | escape }}">{{ value | escape }}</option>
+                <label class="dzcod__pill">
+                  <input type="radio" name="dzcod-o{{ oi }}-{{ uid }}" value="{{ value | escape }}" data-i="{{ oi }}">
+                  {%- if kind == 'color' and show_swatch and value.variant.featured_image -%}
+                    <img src="{{ value.variant.featured_image | image_url: width: 96 }}" alt="" width="40" height="40" loading="lazy">
+                  {%- endif -%}
+                  <span>{{ value | escape }}</span>
+                </label>
               {%- endfor -%}
-            </select>
-          </div>
+            </div>
+          </fieldset>
         {%- endfor -%}
       </div>
     {%- endif -%}
@@ -121,16 +175,6 @@
         </select>
         <p class="dzcod__error" id="dzcod-commune-{{ uid }}-err" data-dzcod-error="commune"></p>
       </div>
-    </div>
-
-    <div class="dzcod__field">
-      <label class="dzcod__label" for="dzcod-address-{{ uid }}">العنوان بالتفصيل (اختياري)</label>
-      <input class="dzcod__input" id="dzcod-address-{{ uid }}" name="address" type="text" autocomplete="street-address" maxlength="200">
-    </div>
-
-    <div class="dzcod__field">
-      <label class="dzcod__label" for="dzcod-note-{{ uid }}">ملاحظة (اختياري)</label>
-      <textarea class="dzcod__input" id="dzcod-note-{{ uid }}" name="note" rows="2" maxlength="500"></textarea>
     </div>
 
     <div class="dzcod__hp" aria-hidden="true">
@@ -168,6 +212,9 @@
     <button type="submit" class="dzcod__submit" data-dzcod-submit>{{ button_text | escape }}</button>
   </form>
   <div class="dzcod__success" role="status" tabindex="-1" hidden data-dzcod-success></div>
+  {%- if show_img or sync_gallery -%}
+    <script src="{{ 'cod-form-media.js' | asset_url }}" defer></script>
+  {%- endif -%}
 </div>
 
 {% schema %}

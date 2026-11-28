@@ -3,8 +3,22 @@ export const DEFAULT_BUTTON_TEXT = "تأكيد الطلب";
 
 export const TELEGRAM_PLACEHOLDERS = [
   "order_name", "name", "phone", "wilaya", "commune",
-  "product", "variant", "quantity", "delivery", "shipping", "total", "note",
+  "product", "variant", "size", "color", "quantity", "delivery", "shipping", "total",
 ] as const;
+
+export type DeliveryMode = DeliveryType | "both";
+export const DELIVERY_MODES: DeliveryMode[] = ["both", "home", "desk"];
+
+// Product option names treated as Size / Color (compared lowercased).
+// Keep in sync with the fallbacks in extensions/cod-form/blocks/cod-form.liquid.
+export const DEFAULT_SIZE_NAMES = ["size", "taille", "pointure", "مقاس", "المقاس", "المقاسات"];
+export const DEFAULT_COLOR_NAMES = ["color", "colour", "couleur", "لون", "اللون", "الألوان"];
+
+/** "Size, Taille، المقاس" -> ["size","taille","المقاس"] */
+export const parseNames = (raw: string | null | undefined, fallback: string[]) => {
+  const list = (raw ?? "").split(/[,،]/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return list.length ? list : fallback;
+};
 
 export type DeliveryType = "home" | "desk";
 export const DELIVERY_LABELS: Record<DeliveryType, { ar: string; fr: string }> = {
@@ -17,8 +31,8 @@ export const DEFAULT_TELEGRAM_TEMPLATE = [
   "👤 {{name}}",
   "📞 {{phone}}",
   "📍 {{wilaya}} - {{commune}}",
-  "📦 {{product}} ({{variant}}) × {{quantity}}",
+  "📦 {{product}} × {{quantity}}",
+  "📏 {{size}}  🎨 {{color}}",
   "🚚 {{delivery}} {{shipping}}",
   "💰 {{total}}",
-  "📝 {{note}}",
 ].join("\n");

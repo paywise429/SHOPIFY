@@ -13,11 +13,12 @@ export const SAMPLE_VARS: TelegramVars = {
   commune: "الجزائر الوسطى",
   product: "Test product <demo>",
   variant: "M / Red",
+  size: "M",
+  color: "Red",
   quantity: "2",
   delivery: "توصيل للمنزل",
   shipping: "400.00 DZD",
   total: "6,000.00 DZD",
-  note: "رسالة تجريبية",
 };
 
 export const escapeHtml = (s: string) =>
@@ -25,8 +26,9 @@ export const escapeHtml = (s: string) =>
 
 /** The template is merchant HTML; every substituted value is escaped. */
 export function renderTemplate(template: string, vars: TelegramVars): string {
-  return template.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (match, k: string) =>
-    k in vars ? escapeHtml(vars[k as keyof TelegramVars].slice(0, 500)) : match,
+  // Unknown placeholders (e.g. a removed {{note}} in an older saved template) render empty.
+  return template.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_match, k: string) =>
+    k in vars ? escapeHtml(vars[k as keyof TelegramVars].slice(0, 500)) : "",
   );
 }
 

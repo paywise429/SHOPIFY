@@ -20,13 +20,6 @@ const normalizePhone = (raw) => {
   return m ? "+213" + m[1] : null;
 };
 
-const opt = (value, text) => {
-  const o = document.createElement("option");
-  o.value = value;
-  o.textContent = text;
-  return o;
-};
-
 function init(root) {
   const $ = (s) => root.querySelector(s);
   const cfgEl = $("[data-dzcod-config]");
@@ -54,25 +47,23 @@ function init(root) {
     const v = ship && (ship[t[0]] || {})[wilayaSel.value];
     return v == null ? null : v;
   };
-  if (ship) shipBox.hidden = $("[data-dzcod-ship-row]").hidden = false;
+  const modes = ship ? (ship.m === "home" || ship.m === "desk" ? [ship.m] : ["home", "desk"]) : [];
+  if (ship) {
+    shipBox.hidden = $("[data-dzcod-ship-row]").hidden = false;
+    ["home", "desk"].forEach((t) => {
+      if (!modes.includes(t)) radio(t).closest("label").hidden = radio(t).disabled = true;
+    });
+  }
   let wilayas = null;
   let variant = variants.find((v) => v.id === cfg.selectedVariantId) || variants[0] || null;
 
-  let fmt;
-  try {
-    fmt = new Intl.NumberFormat("ar-DZ", { style: "currency", currency: cfg.currency || "DZD" });
-  } catch (e) {
-    fmt = { format: (n) => n.toFixed(2) + " " + (cfg.currency || "") };
-  }
+  const fmt = new Intl.NumberFormat("ar-DZ", { style: "currency", currency: cfg.currency || "DZD" });
 
   const setError = (name, msg) => {
     const p = $('[data-dzcod-error="' + name + '"]');
     const input = f(name);
     if (p) p.textContent = msg || "";
-    if (input && input.setAttribute) {
-      if (msg) input.setAttribute("aria-invalid", "true");
-      else input.removeAttribute("aria-invalid");
-    }
+    if (input && input.setAttribute) input.setAttribute("aria-invalid", String(!!msg));
   };
 
   const qty = () => {
@@ -85,14 +76,14 @@ function init(root) {
     let noShip = false;
     if (ship) {
       const w = wilayaSel.value;
-      ["home", "desk"].forEach((t) => {
+      modes.forEach((t) => {
         const r = rate(t);
         radio(t).disabled = !!w && r == null;
         $('[data-dzcod-price="' + t + '"]').textContent = !w ? "" : r == null ? MSG.na : fmt.format(r);
       });
       let sel = form.querySelector("[name=delivery]:checked");
       if (!sel || sel.disabled) {
-        sel = ["home", "desk"].map(radio).find((e) => !e.disabled) || null;
+        sel = modes.map(radio).find((e) => !e.disabled) || null;
         if (sel) sel.checked = true;
       }
       const r = w && sel ? rate(sel.value) : null;
@@ -107,14 +98,20 @@ function init(root) {
     submit.disabled = !variant || noShip;
   };
 
+  const emit = (init) =>
+    root.dispatchEvent(new CustomEvent("dzcod:variant", { bubbles: true, detail: { variant, init } }));
   if (varBox) {
-    const sels = [...varBox.querySelectorAll("select")];
-    if (variant) sels.forEach((sel, i) => { sel.value = variant.options[i]; });
+    const ins = [...varBox.querySelectorAll("input[data-i]")];
+    ins.forEach((x) => { x.checked = !!variant && variant.options[x.dataset.i] === x.value; });
     varBox.addEventListener("change", () => {
-      variant = variants.find((v) => sels.every((sel, i) => v.options[i] === sel.value)) || null;
+      const ch = {};
+      ins.forEach((x) => { if (x.checked) ch[x.dataset.i] = x.value; });
+      variant = variants.find((v) => v.options.every((o, i) => ch[i] === o)) || null;
       render();
+      emit(false);
     });
   }
+  setTimeout(() => emit(true));
 
   form.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-dzcod-qty]");
@@ -135,7 +132,7 @@ function init(root) {
         first.textContent = MSG.pick;
         if (!wilayas) {
           wilayas = data;
-          data.forEach((w) => wilayaSel.appendChild(opt(w.c, w.c + " - " + w.n)));
+          data.forEach((w) => wilayaSel.appendChild(new Option(w.c + " - " + w.n, w.c)));
         }
         return wilayas;
       },
@@ -154,7 +151,7 @@ function init(root) {
     const w = (wilayas || []).find((x) => x.c === wilayaSel.value);
     communeSel.length = 1;
     communeSel.disabled = !w;
-    if (w) w.m.forEach((c) => communeSel.appendChild(opt(c[0], c[0])));
+    if (w) w.m.forEach((c) => communeSel.appendChild(new Option(c[0], c[0])));
     setError("wilaya", "");
     render();
   });
@@ -204,15 +201,13 @@ function init(root) {
       productId: cfg.productId,
       variantId: variant.id,
       quantity: qty(),
-      address: f("address").value.trim(),
-      note: f("note").value.trim(),
       website: f("website").value,
       delivery: ship ? (form.querySelector("[name=delivery]:checked") || {}).value || "home" : "home",
     });
 
     fetch(cfg.endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     })
       .then((r) => r.json().catch(() => ({})).then((json) => ({ status: r.status, json })))
@@ -221,7 +216,7 @@ function init(root) {
         if (r.status === 429) throw new Error(MSG.rate);
         if (r.status === 409) throw new Error(MSG.busy);
         if (r.status === 404) {
-          console.warn("[dzcod] " + cfg.endpoint + " returned 404: the app proxy is not served on this domain or is not configured.");
+          console.warn("[dzcod] 404 from " + cfg.endpoint + ": app proxy not available on this domain");
           throw new Error(/\.shopifypreview\.com$/.test(location.hostname) ? MSG.preview : MSG.unavailable);
         }
         if (r.json.errors) {

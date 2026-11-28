@@ -8,6 +8,7 @@ import { createCodOrder } from "../services/draft-order.server";
 import { notifyTelegramForOrder } from "../services/telegram.server";
 import { getShippingQuote } from "../models/shipping.server";
 import { DELIVERY_LABELS } from "../lib/defaults";
+import { getOptionNames } from "../models/settings.server";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -79,7 +80,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   try {
-    const order = await createCodOrder(admin, data, delivery);
+    const order = await createCodOrder(admin, data, delivery, await getOptionNames(shop));
     if (!order.ok) {
       await prisma.orderLog.update({
         where: { id: log.id },
@@ -110,11 +111,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       commune: loc.communeAr,
       product: order.productTitle,
       variant: order.variantTitle === "Default Title" ? "-" : order.variantTitle,
+      size: order.size || "-",
+      color: order.color || "-",
       quantity: String(data.quantity),
       delivery: delivery ? DELIVERY_LABELS[delivery.type].ar : "-",
       shipping: order.shipping,
       total: order.total,
-      note: data.note,
     });
     return json({ ok: true, orderName: order.orderName });
   } catch (e) {

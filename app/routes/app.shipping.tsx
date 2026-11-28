@@ -6,6 +6,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { listWilayas } from "../lib/algeria.server";
 import { getShippingView, saveShipping, syncShippingMetafield, type RateRow } from "../models/shipping.server";
+import { DELIVERY_MODES, type DeliveryMode } from "../lib/defaults";
 
 const MAX_PRICE = 100_000;
 
@@ -30,6 +31,8 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   const { session, admin } = await authenticate.admin(request);
   const fd = await request.formData();
   const enabled = fd.get("shippingEnabled") !== null;
+  const rawMode = String(fd.get("deliveryMode") ?? "both");
+  const mode: DeliveryMode = (DELIVERY_MODES as string[]).includes(rawMode) ? (rawMode as DeliveryMode) : "both";
   const applyDefaults = fd.get("intent") === "apply_defaults";
   const errors: string[] = [];
   const rows: RateRow[] = [];
@@ -51,8 +54,8 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   }
   if (errors.length) return { ok: false, errors };
 
-  await saveShipping(session.shop, enabled, rows);
-  const syncError = await syncShippingMetafield(admin, enabled, rows);
+  await saveShipping(session.shop, enabled, mode, rows);
+  const syncError = await syncShippingMetafield(admin, enabled, mode, rows);
   return syncError ? { ok: true, warning: `Saved, but the storefront was not updated: ${syncError}` } : { ok: true };
 };
 
@@ -94,6 +97,11 @@ export default function ShippingPage() {
               details="Customers choose Home delivery or Stop desk; the price is added to the order as a shipping line."
               {...(data.enabled ? { checked: true } : {})}
             ></s-switch>
+            <s-select label="Delivery options shown in the form" name="deliveryMode" value={data.mode}>
+              <s-option value="both">Both (customer chooses)</s-option>
+              <s-option value="home">Home delivery only</s-option>
+              <s-option value="desk">Stop desk only</s-option>
+            </s-select>
             <s-paragraph color="subdued">
               Prices are in the shop currency, whole units. Leave a cell empty if that delivery type is not
               offered for the wilaya; if both are empty, orders from that wilaya are blocked.

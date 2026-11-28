@@ -6,9 +6,9 @@ import { DELIVERY_LABELS, type DeliveryType } from "./defaults";
 export interface FormatInput {
   name: string;
   phone: string; // normalized +213XXXXXXXXX
-  address: string;
-  note: string;
   clientToken: string;
+  size?: string;
+  color?: string;
   location: DzLocation;
   /** Present only when per-wilaya shipping is enabled. */
   shipping?: { type: DeliveryType; price: number; currencyCode: string };
@@ -36,7 +36,7 @@ export function formatShippingAddress(o: FormatInput, withProvinceCode: boolean)
   const l = o.location;
   return {
     ...splitName(o.name),
-    address1: o.address || l.communeFr,
+    address1: l.communeFr,
     address2: `${l.communeAr}، ${l.wilayaAr}`,
     city: l.communeFr,
     ...(withProvinceCode ? { provinceCode: l.wilayaCode } : {}),
@@ -52,11 +52,11 @@ export function formatNote(o: FormatInput): string {
     `Wilaya: ${wilayaLabel(l)}`,
     `Commune: ${communeLabel(l)}`,
     `Tel: ${displayPhone(o.phone)}`,
-    `Adresse: ${o.address || "-"}`,
+    ...(o.size ? [`Taille: ${o.size}`] : []),
+    ...(o.color ? [`Couleur: ${o.color}`] : []),
     ...(o.shipping
       ? [`Livraison: ${deliveryLabel(o.shipping.type)} - ${o.shipping.price} ${o.shipping.currencyCode}`]
       : []),
-    ...(o.note ? [`Note client: ${o.note}`] : []),
   ].join("\n");
 }
 
@@ -66,6 +66,8 @@ export function formatAttributes(o: FormatInput) {
     { key: "Wilaya", value: wilayaLabel(l) },
     { key: "Commune", value: communeLabel(l) },
     { key: "Phone", value: displayPhone(o.phone) },
+    ...(o.size ? [{ key: "Size", value: o.size }] : []),
+    ...(o.color ? [{ key: "Color", value: o.color }] : []),
     ...(o.shipping ? [{ key: "Delivery", value: deliveryLabel(o.shipping.type) }] : []),
     { key: "wilaya_code", value: l.wilayaCode },
     { key: "clientToken", value: o.clientToken },

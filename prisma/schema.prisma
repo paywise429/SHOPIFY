@@ -67,6 +67,12 @@ model Setting {
   crmPayloadTemplate String?
   hideBuyButton      Boolean  @default(true)
   shippingEnabled    Boolean  @default(false)
+  deliveryMode       String   @default("both") // home | desk | both
+  sizeOptionNames    String? // comma-separated option names treated as Size
+  colorOptionNames   String? // comma-separated option names treated as Color
+  showSwatches       Boolean  @default(true)
+  showFormImage      Boolean  @default(true)
+  syncThemeGallery   Boolean  @default(true)
   buttonText         String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt

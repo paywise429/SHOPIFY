@@ -16,8 +16,6 @@ export const codSubmissionSchema = z
     phone: z.string().max(30),
     wilaya: z.string().regex(/^\d{2}$/),
     commune: z.string().trim().min(1).max(100),
-    address: z.string().trim().max(200).optional().default(""),
-    note: z.string().trim().max(500).optional().default(""),
     delivery: z.enum(["home", "desk"]).optional().default("home"),
   })
   .transform((v, ctx) => {

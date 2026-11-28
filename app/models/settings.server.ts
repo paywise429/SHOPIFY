@@ -1,7 +1,12 @@
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 
-import { DEFAULT_BUTTON_TEXT } from "../lib/defaults";
+import {
+  DEFAULT_BUTTON_TEXT,
+  DEFAULT_COLOR_NAMES,
+  DEFAULT_SIZE_NAMES,
+  parseNames,
+} from "../lib/defaults";
 
 /** Values safe to send to the admin UI: secrets are reduced to a flag. */
 export async function getSettingsView(shop: string) {
@@ -13,6 +18,23 @@ export async function getSettingsView(shop: string) {
     telegramTemplate: s?.telegramTemplate ?? "",
     hideBuyButton: s?.hideBuyButton ?? true,
     buttonText: s?.buttonText ?? "",
+    sizeOptionNames: s?.sizeOptionNames ?? DEFAULT_SIZE_NAMES.join(", "),
+    colorOptionNames: s?.colorOptionNames ?? DEFAULT_COLOR_NAMES.join(", "),
+    showSwatches: s?.showSwatches ?? true,
+    showFormImage: s?.showFormImage ?? true,
+    syncThemeGallery: s?.syncThemeGallery ?? true,
+  };
+}
+
+/** Lowercased option names the server treats as Size / Color. */
+export async function getOptionNames(shop: string) {
+  const s = await prisma.setting.findUnique({
+    where: { shop },
+    select: { sizeOptionNames: true, colorOptionNames: true },
+  });
+  return {
+    size: parseNames(s?.sizeOptionNames, DEFAULT_SIZE_NAMES),
+    color: parseNames(s?.colorOptionNames, DEFAULT_COLOR_NAMES),
   };
 }
 
@@ -60,12 +82,33 @@ export async function setAppMetafields(admin: AdminApiContext, fields: AppMetafi
   return errors.length ? errors.map((e) => e.message).join("; ") : null;
 }
 
-/** Storefront defaults for hiding buy buttons and the submit button text. */
-export const syncStorefrontDefaults = (
-  admin: AdminApiContext,
-  values: { hideBuyButton: boolean; buttonText: string },
-) =>
+export type StorefrontDefaults = {
+  hideBuyButton: boolean;
+  buttonText: string;
+  sizeOptionNames: string;
+  colorOptionNames: string;
+  showSwatches: boolean;
+  showFormImage: boolean;
+  syncThemeGallery: boolean;
+};
+
+/**
+ * Storefront defaults: buy-button hiding, button text, and how product options render.
+ * variant_ui = {"s":[size names],"c":[color names],"sw":1,"img":1,"gal":1}
+ */
+export const syncStorefrontDefaults = (admin: AdminApiContext, v: StorefrontDefaults) =>
   setAppMetafields(admin, [
-    { key: "hide_buy_button", type: "boolean", value: String(values.hideBuyButton) },
-    { key: "button_text", type: "single_line_text_field", value: values.buttonText || DEFAULT_BUTTON_TEXT },
+    { key: "hide_buy_button", type: "boolean", value: String(v.hideBuyButton) },
+    { key: "button_text", type: "single_line_text_field", value: v.buttonText || DEFAULT_BUTTON_TEXT },
+    {
+      key: "variant_ui",
+      type: "json",
+      value: JSON.stringify({
+        s: parseNames(v.sizeOptionNames, DEFAULT_SIZE_NAMES),
+        c: parseNames(v.colorOptionNames, DEFAULT_COLOR_NAMES),
+        sw: v.showSwatches ? 1 : 0,
+        img: v.showFormImage ? 1 : 0,
+        gal: v.syncThemeGallery ? 1 : 0,
+      }),
+    },
   ]);

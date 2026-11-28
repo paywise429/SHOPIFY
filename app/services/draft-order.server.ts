@@ -9,6 +9,10 @@ const VARIANT_QUERY = `#graphql
       id
       title
       availableForSale
+      selectedOptions {
+        name
+        value
+      }
       product {
         title
       }
@@ -67,6 +71,8 @@ export type CreateOrderResult =
       orderName: string;
       productTitle: string;
       variantTitle: string;
+      size: string;
+      color: string;
       total: string;
       shipping: string;
     }
@@ -118,6 +124,7 @@ type VariantData = {
     id: string;
     title: string;
     availableForSale: boolean;
+    selectedOptions: { name: string; value: string }[];
     product: { title: string };
   } | null;
   shop: { currencyCode: string };
@@ -142,15 +149,23 @@ export async function createCodOrder(
   admin: AdminApiContext,
   submission: CodSubmission,
   /** Server-computed delivery price (whole currency units); omit when shipping is disabled. */
-  delivery?: { type: DeliveryType; price: number },
+  delivery: { type: DeliveryType; price: number } | undefined,
+  /** Lowercased option names treated as Size / Color. */
+  optionNames: { size: string[]; color: string[] },
 ): Promise<CreateOrderResult> {
   const variantGid = `gid://shopify/ProductVariant/${submission.variantId}`;
   const { productVariant: v, shop } = await gql<VariantData>(admin, VARIANT_QUERY, { id: variantGid });
   if (!v || !v.availableForSale) {
     return { ok: false, reason: "variant_unavailable", error: `Variant ${submission.variantId} unavailable` };
   }
+  const pick = (names: string[]) =>
+    v.selectedOptions.find((o) => names.includes(o.name.trim().toLowerCase()))?.value;
+  const size = pick(optionNames.size);
+  const color = pick(optionNames.color);
   const s = {
     ...submission,
+    size,
+    color,
     ...(delivery ? { shipping: { ...delivery, currencyCode: shop.currencyCode } } : {}),
   };
 
@@ -186,6 +201,8 @@ export async function createCodOrder(
     orderName: order.name,
     productTitle: v.product.title,
     variantTitle: v.title,
+    size: size ?? "",
+    color: color ?? "",
     total: formatMoney(order.totalPriceSet.shopMoney),
     shipping: delivery ? formatMoney({ amount: String(delivery.price), currencyCode: shop.currencyCode }) : "",
   };

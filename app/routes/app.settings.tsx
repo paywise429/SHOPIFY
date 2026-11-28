@@ -57,7 +57,14 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   const enabled = fd.get("telegramEnabled") !== null;
   const hideBuyButton = fd.get("hideBuyButton") !== null;
   const buttonText = str("buttonText");
+  const sizeOptionNames = str("sizeOptionNames");
+  const colorOptionNames = str("colorOptionNames");
+  const showSwatches = fd.get("showSwatches") !== null;
+  const showFormImage = fd.get("showFormImage") !== null;
+  const syncThemeGallery = fd.get("syncThemeGallery") !== null;
   const errors: Record<string, string> = {};
+  if (sizeOptionNames.length > 300) errors.sizeOptionNames = "Too long.";
+  if (colorOptionNames.length > 300) errors.colorOptionNames = "Too long.";
   if (token && !TOKEN_RE.test(token)) errors.telegramToken = "Format should be 123456789:ABC…";
   if (chatId && !CHAT_ID_RE.test(chatId)) errors.telegramChatId = "Use a numeric chat ID (e.g. -1001234567890) or @channel.";
   if (enabled && !token && !existing?.telegramTokenEnc) errors.telegramToken = "Required to enable Telegram.";
@@ -82,10 +89,23 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
     telegramTemplate: template || null,
     hideBuyButton,
     buttonText: buttonText || null,
+    sizeOptionNames: sizeOptionNames || null,
+    colorOptionNames: colorOptionNames || null,
+    showSwatches,
+    showFormImage,
+    syncThemeGallery,
     ...(telegramTokenEnc ? { telegramTokenEnc } : {}),
   };
   await prisma.setting.upsert({ where: { shop }, create: { shop, ...data }, update: data });
-  const syncError = await syncStorefrontDefaults(admin, { hideBuyButton, buttonText });
+  const syncError = await syncStorefrontDefaults(admin, {
+    hideBuyButton,
+    buttonText,
+    sizeOptionNames,
+    colorOptionNames,
+    showSwatches,
+    showFormImage,
+    syncThemeGallery,
+  });
   return syncError
     ? { intent: "save", ok: true, warning: `Saved, but storefront defaults were not published: ${syncError}` }
     : { intent: "save", ok: true };
@@ -187,6 +207,48 @@ export default function SettingsPage() {
               details="Used when the block's own button text is empty."
               error={errors.buttonText}
             ></s-text-field>
+          </s-stack>
+        </s-section>
+
+        <s-section heading="Product options (sizes and colors)">
+          <s-stack direction="block" gap="base">
+            <s-paragraph color="subdued">
+              Sizes and colors come from each product&apos;s variants in Shopify. A color shows the image you
+              assigned to that variant in Shopify admin (Products → variant → image).
+            </s-paragraph>
+            <s-text-field
+              label="Option names treated as Size"
+              name="sizeOptionNames"
+              value={s.sizeOptionNames}
+              details="Comma-separated, case-insensitive. Shown as size buttons labelled المقاس."
+              error={errors.sizeOptionNames}
+            ></s-text-field>
+            <s-text-field
+              label="Option names treated as Color"
+              name="colorOptionNames"
+              value={s.colorOptionNames}
+              details="Comma-separated, case-insensitive. Shown as color buttons labelled اللون."
+              error={errors.colorOptionNames}
+            ></s-text-field>
+            <s-switch
+              label="Show the variant image on each color button"
+              name="showSwatches"
+              value="on"
+              {...(s.showSwatches ? { checked: true } : {})}
+            ></s-switch>
+            <s-switch
+              label="Show the product image in the form (changes with the color)"
+              name="showFormImage"
+              value="on"
+              {...(s.showFormImage ? { checked: true } : {})}
+            ></s-switch>
+            <s-switch
+              label="Also switch the theme's main product image"
+              name="syncThemeGallery"
+              value="on"
+              details="Best effort: works with Dawn and most themes that tag gallery media with their media ID."
+              {...(s.syncThemeGallery ? { checked: true } : {})}
+            ></s-switch>
           </s-stack>
         </s-section>
 
