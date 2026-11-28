@@ -1,21 +1,5 @@
 (() => {
 "use strict";
-const MSG = {
-  name: "يرجى إدخال الاسم الكامل",
-  phone: "رقم الهاتف غير صحيح. مثال: 0550123456",
-  wilaya: "يرجى اختيار الولاية",
-  commune: "يرجى اختيار البلدية",
-  variant: "هذا الخيار غير متوفر حالياً",
-  soldOut: "قد لا يكون هذا الخيار متوفراً حالياً. يمكنك إرسال الطلب وسنؤكد التوفر عند الاتصال بك.",
-  pick: "اختر الولاية",
-  loading: "جارٍ التحميل…",
-  dataError: "تعذّر تحميل قائمة الولايات. أعد تحميل الصفحة.",
-  sending: "جارٍ إرسال الطلب…",
-  network: "تعذّر إرسال الطلب. تحقق من الاتصال وحاول مرة أخرى.",
-  rate: "لقد أرسلت عدة طلبات. يرجى المحاولة بعد قليل.",
-  success: "شكراً! تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيد الطلب.",
-  orderNo: "رقم الطلب: ",
-};
 const FIELDS = ["name", "phone", "wilaya", "commune"];
 let dataPromise = null;
 const loadData = (url) =>
@@ -50,6 +34,7 @@ function init(root) {
   if (!cfgEl || !form || root.dataset.dzcodReady) return;
   root.dataset.dzcodReady = "1";
   const cfg = JSON.parse(cfgEl.textContent);
+  const MSG = cfg.msg;
   const f = (n) => form.elements.namedItem(n);
   const token = uuid();
   const variants = cfg.variants || [];
@@ -220,12 +205,17 @@ function init(root) {
       .then((r) => {
         if (r.json.ok) return onSuccess(r.json);
         if (r.status === 429) throw new Error(MSG.rate);
+        if (r.status === 409) throw new Error(MSG.busy);
+        if (r.status === 404) {
+          console.warn("[dzcod] " + cfg.endpoint + " returned 404: the app proxy is not served on this domain or is not configured.");
+          throw new Error(/\.shopifypreview\.com$/.test(location.hostname) ? MSG.preview : MSG.unavailable);
+        }
         if (r.json.errors) {
           showErrors(r.json.errors);
           if (r.json.errors.variant) status.textContent = MSG.variant;
           throw new Error("");
         }
-        throw new Error(MSG.network);
+        throw new Error(MSG.failed);
       })
       .catch((err) => {
         const m = err instanceof TypeError ? MSG.network : err && err.message;

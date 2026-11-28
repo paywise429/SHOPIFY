@@ -48,7 +48,27 @@
           {"id": {{ v.id | json }}, "title": {{ v.title | json }}, "price": {{ v.price | json }}, "available": {{ v.available | json }}, "options": {{ v.options | json }}}{%- unless forloop.last -%},{%- endunless -%}
         {%- endfor -%}
       ],
-      "selectedVariantId": {{ product.selected_or_first_available_variant.id | json }}
+      "selectedVariantId": {{ product.selected_or_first_available_variant.id | json }},
+      "msg": {
+        "name": "يرجى إدخال الاسم الكامل",
+        "phone": "رقم الهاتف غير صحيح. مثال: 0550123456",
+        "wilaya": "يرجى اختيار الولاية",
+        "commune": "يرجى اختيار البلدية",
+        "variant": "هذا الخيار غير متوفر حالياً",
+        "soldOut": "قد لا يكون هذا الخيار متوفراً حالياً. يمكنك إرسال الطلب وسنؤكد التوفر عند الاتصال بك.",
+        "pick": "اختر الولاية",
+        "loading": "جارٍ التحميل…",
+        "dataError": "تعذّر تحميل قائمة الولايات. أعد تحميل الصفحة.",
+        "sending": "جارٍ إرسال الطلب…",
+        "network": "تعذّر إرسال الطلب. تحقق من الاتصال وحاول مرة أخرى.",
+        "failed": "تعذّر تسجيل الطلب حالياً. يرجى المحاولة مرة أخرى بعد قليل.",
+        "busy": "طلبك قيد المعالجة. انتظر لحظة ثم أعد المحاولة.",
+        "unavailable": "خدمة الطلبات غير متاحة حالياً. يرجى المحاولة لاحقاً.",
+        "preview": "لا يمكن إرسال الطلبات من رابط المعاينة (shopifypreview.com). افتح المنتج من نطاق المتجر.",
+        "rate": "لقد أرسلت عدة طلبات. يرجى المحاولة بعد قليل.",
+        "success": "شكراً! تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيد الطلب.",
+        "orderNo": "رقم الطلب: "
+      }
     }
   </script>
   <form class="dzcod__form" novalidate data-dzcod-form>

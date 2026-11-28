@@ -1,5 +1,6 @@
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import type { CodSubmission } from "../lib/cod-schema.server";
+import { formatAttributes, formatNote, formatShippingAddress } from "../lib/order-format";
 
 const VARIANT_QUERY = `#graphql
   query DzCodVariant($id: ID!) {
@@ -79,36 +80,15 @@ const formatMoney = ({ amount, currencyCode }: { amount: string; currencyCode: s
 const fmtErrors = (errors: UserError[]) =>
   errors.map((e) => `${(e.field ?? []).join(".")}: ${e.message}`).join("; ");
 
-function splitName(full: string) {
-  const parts = full.split(/\s+/);
-  if (parts.length === 1) return { lastName: parts[0] };
-  return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
-}
-
 function buildInput(s: CodSubmission, variantGid: string, safeMode: boolean) {
-  const { location: loc } = s;
-  const area = `${loc.communeAr}، ${loc.wilayaCode} - ${loc.wilayaAr}`;
   return {
     lineItems: [{ variantId: variantGid, quantity: s.quantity }],
     // In safe mode (retry after userErrors) drop fields Shopify may reject.
     ...(safeMode ? {} : { phone: s.phone }),
-    note: s.note || undefined,
-    tags: ["COD", "dz-cod-form"],
-    customAttributes: [
-      { key: "wilaya", value: `${loc.wilayaCode} - ${loc.wilayaAr} (${loc.wilayaFr})` },
-      { key: "commune", value: `${loc.communeAr} (${loc.communeFr})` },
-      { key: "phone", value: s.phone },
-      { key: "clientToken", value: s.clientToken },
-    ],
-    shippingAddress: {
-      ...splitName(s.name),
-      address1: s.address || loc.communeAr,
-      address2: area,
-      city: loc.communeAr,
-      ...(safeMode ? {} : { provinceCode: loc.wilayaCode }),
-      countryCode: "DZ",
-      phone: s.phone,
-    },
+    note: formatNote(s),
+    tags: ["COD", "dz-cod-form", `wilaya-${s.location.wilayaCode}`],
+    customAttributes: formatAttributes(s),
+    shippingAddress: formatShippingAddress(s, !safeMode),
   };
 }
 
