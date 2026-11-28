@@ -7,7 +7,7 @@
 -%}
 {%- if block.settings.hide_buy_buttons and block.settings.hide_selectors != blank -%}
   <style>
-    {{ block.settings.hide_selectors | strip_html | remove: '{' | remove: '}' }} { display: none !important; }
+    {{ block.settings.hide_selectors | strip_html | strip_newlines }} { display: none !important; }
   </style>
 {%- endif -%}
 <div

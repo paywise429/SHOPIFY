@@ -1,13 +1,12 @@
-(function () {
+(() => {
 "use strict";
-
-var MSG = {
+const MSG = {
   name: "يرجى إدخال الاسم الكامل",
   phone: "رقم الهاتف غير صحيح. مثال: 0550123456",
   wilaya: "يرجى اختيار الولاية",
   commune: "يرجى اختيار البلدية",
-  quantity: "الكمية غير صحيحة",
   variant: "هذا الخيار غير متوفر حالياً",
+  pick: "اختر الولاية",
   loading: "جارٍ التحميل…",
   dataError: "تعذّر تحميل قائمة الولايات. أعد تحميل الصفحة.",
   sending: "جارٍ إرسال الطلب…",
@@ -16,251 +15,227 @@ var MSG = {
   success: "شكراً! تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيد الطلب.",
   orderNo: "رقم الطلب: ",
 };
+const FIELDS = ["name", "phone", "wilaya", "commune"];
+let dataPromise = null;
+const loadData = (url) =>
+  dataPromise ||
+  (dataPromise = fetch(url, { credentials: "omit" })
+    .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .catch((e) => { dataPromise = null; throw e; }));
 
-var dataPromise = null;
-function loadData(url) {
-  if (!dataPromise) {
-    dataPromise = fetch(url, { credentials: "omit" }).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    });
-    dataPromise.catch(function () { dataPromise = null; });
-  }
-  return dataPromise;
-}
-
-function uuid() {
+const uuid = () => {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-  var r = function () { return Math.random().toString(36).slice(2, 10); };
+  const r = () => Math.random().toString(36).slice(2, 10);
   return "t" + Date.now().toString(36) + r() + r() + r();
-}
+};
 
-function normalizePhone(raw) {
-  var s = String(raw || "").replace(/[\s\-.()]/g, "");
-  var m = s.match(/^(?:\+213|00213)0?([567]\d{8})$/) || s.match(/^0([567]\d{8})$/);
+const normalizePhone = (raw) => {
+  const s = String(raw || "").replace(/[\s\-.()]/g, "");
+  const m = s.match(/^(?:\+213|00213)0?([567]\d{8})$/) || s.match(/^0([567]\d{8})$/);
   return m ? "+213" + m[1] : null;
-}
+};
 
-function opt(value, text) {
-  var o = document.createElement("option");
+const opt = (value, text) => {
+  const o = document.createElement("option");
   o.value = value;
   o.textContent = text;
   return o;
-}
+};
 
 function init(root) {
-  var cfgEl = root.querySelector("[data-dzcod-config]");
-  var form = root.querySelector("[data-dzcod-form]");
+  const $ = (s) => root.querySelector(s);
+  const cfgEl = $("[data-dzcod-config]");
+  const form = $("[data-dzcod-form]");
   if (!cfgEl || !form || root.dataset.dzcodReady) return;
   root.dataset.dzcodReady = "1";
-  var cfg = JSON.parse(cfgEl.textContent);
-  var token = uuid();
-  var wilayas = null;
-  var variant = null;
+  const cfg = JSON.parse(cfgEl.textContent);
+  const f = (n) => form.elements.namedItem(n);
+  const token = uuid();
+  const variants = cfg.variants || [];
+  const wilayaSel = f("wilaya");
+  const communeSel = f("commune");
+  const qtyEl = f("quantity");
+  const total = $("[data-dzcod-total]");
+  const status = $("[data-dzcod-status]");
+  const submit = $("[data-dzcod-submit]");
+  const success = $("[data-dzcod-success]");
+  const varBox = $("[data-dzcod-variants]");
+  let wilayas = null;
+  let variant = variants.find((v) => v.id === cfg.selectedVariantId) || variants[0] || null;
 
-  var el = {
-    wilaya: form.elements.namedItem("wilaya"),
-    commune: form.elements.namedItem("commune"),
-    qty: form.elements.namedItem("quantity"),
-    total: root.querySelector("[data-dzcod-total]"),
-    status: root.querySelector("[data-dzcod-status]"),
-    submit: root.querySelector("[data-dzcod-submit]"),
-    success: root.querySelector("[data-dzcod-success]"),
-    variants: root.querySelector("[data-dzcod-variants]"),
-  };
-
-  var fmt;
+  let fmt;
   try {
     fmt = new Intl.NumberFormat("ar-DZ", { style: "currency", currency: cfg.currency || "DZD" });
   } catch (e) {
-    fmt = { format: function (n) { return n.toFixed(2) + " " + (cfg.currency || ""); } };
+    fmt = { format: (n) => n.toFixed(2) + " " + (cfg.currency || "") };
   }
 
-  function setError(name, msg) {
-    var p = root.querySelector('[data-dzcod-error="' + name + '"]');
-    var input = form.elements.namedItem(name);
+  const setError = (name, msg) => {
+    const p = $('[data-dzcod-error="' + name + '"]');
+    const input = f(name);
     if (p) p.textContent = msg || "";
     if (input && input.setAttribute) {
       if (msg) input.setAttribute("aria-invalid", "true");
       else input.removeAttribute("aria-invalid");
     }
-  }
+  };
 
-  function qty() {
-    var n = parseInt(el.qty.value, 10);
+  const qty = () => {
+    const n = parseInt(qtyEl.value, 10);
     return isNaN(n) || n < 1 ? 1 : Math.min(n, 99);
-  }
+  };
 
-  function render() {
-    var price = variant ? variant.price : 0;
-    el.total.textContent = fmt.format((price * qty()) / 100);
-    var unavailable = !variant || !variant.available;
-    el.status.textContent = unavailable ? MSG.variant : "";
-    el.submit.disabled = unavailable;
-  }
-  var variants = cfg.variants || [];
-  variant = variants.filter(function (v) { return v.id === cfg.selectedVariantId; })[0] || variants[0] || null;
-  if (el.variants && variants.length > 1) {
-    (cfg.options || []).forEach(function (name, i) {
-      var values = [];
-      variants.forEach(function (v) { if (values.indexOf(v.options[i]) < 0) values.push(v.options[i]); });
-      var id = "dzcod-opt-" + i + "-" + token.slice(0, 8);
-      var wrap = document.createElement("div");
+  const render = () => {
+    total.textContent = fmt.format(((variant ? variant.price : 0) * qty()) / 100);
+    const off = !variant || !variant.available;
+    status.textContent = off ? MSG.variant : "";
+    submit.disabled = off;
+  };
+
+  if (varBox && variants.length > 1) {
+    (cfg.options || []).forEach((name, i) => {
+      const values = [...new Set(variants.map((v) => v.options[i]))];
+      const id = "dzcod-opt-" + i + "-" + token.slice(0, 8);
+      const wrap = document.createElement("div");
       wrap.className = "dzcod__field";
-      var label = document.createElement("label");
+      const label = document.createElement("label");
       label.className = "dzcod__label";
       label.htmlFor = id;
       label.textContent = name;
-      var sel = document.createElement("select");
+      const sel = document.createElement("select");
       sel.className = "dzcod__input";
       sel.id = id;
-      sel.dataset.dzcodOption = String(i);
-      values.forEach(function (val) { sel.appendChild(opt(val, val)); });
+      sel.dataset.dzcodOption = i;
+      values.forEach((val) => sel.appendChild(opt(val, val)));
       if (variant) sel.value = variant.options[i];
-      wrap.appendChild(label);
-      wrap.appendChild(sel);
-      el.variants.appendChild(wrap);
+      wrap.append(label, sel);
+      varBox.appendChild(wrap);
     });
-    el.variants.addEventListener("change", function () {
-      var chosen = Array.prototype.map.call(el.variants.querySelectorAll("select"), function (s) { return s.value; });
-      variant = variants.filter(function (v) {
-        return chosen.every(function (val, i) { return v.options[i] === val; });
-      })[0] || null;
+    varBox.addEventListener("change", () => {
+      const chosen = [...varBox.querySelectorAll("select")].map((s) => s.value);
+      variant = variants.find((v) => chosen.every((val, i) => v.options[i] === val)) || null;
       render();
     });
   }
-  form.addEventListener("click", function (e) {
-    var btn = e.target.closest("[data-dzcod-qty]");
+
+  form.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-dzcod-qty]");
     if (!btn) return;
-    el.qty.value = String(Math.max(1, Math.min(99, qty() + parseInt(btn.dataset.dzcodQty, 10))));
+    qtyEl.value = Math.max(1, Math.min(99, qty() + +btn.dataset.dzcodQty));
     render();
   });
-  el.qty.addEventListener("input", render);
-  el.qty.addEventListener("blur", function () { el.qty.value = String(qty()); render(); });
-  function ensureData() {
-    if (wilayas) return Promise.resolve(wilayas);
-    el.wilaya.options[0].textContent = MSG.loading;
-    return loadData(cfg.dataUrl).then(function (data) {
-      if (wilayas) return wilayas;
-      wilayas = data;
-      el.wilaya.options[0].textContent = "اختر الولاية";
-      data.forEach(function (w) { el.wilaya.appendChild(opt(w.c, w.c + " - " + w.n)); });
-      return wilayas;
-    }, function (err) {
-      el.wilaya.options[0].textContent = "اختر الولاية";
-      setError("wilaya", MSG.dataError);
-      throw err;
-    });
-  }
-  ["focusin", "pointerdown", "touchstart"].forEach(function (ev) {
-    form.addEventListener(ev, function () { ensureData().catch(function () {}); }, { once: true, passive: true });
-  });
+  qtyEl.addEventListener("input", render);
+  qtyEl.addEventListener("blur", () => { qtyEl.value = qty(); render(); });
 
-  el.wilaya.addEventListener("change", function () {
-    var w = (wilayas || []).filter(function (x) { return x.c === el.wilaya.value; })[0];
-    el.commune.length = 1;
-    el.commune.disabled = !w;
-    if (w) w.m.forEach(function (c) { el.commune.appendChild(opt(c[0], c[0])); });
+  const ensureData = () => {
+    if (wilayas) return Promise.resolve(wilayas);
+    const first = wilayaSel.options[0];
+    first.textContent = MSG.loading;
+    return loadData(cfg.dataUrl).then(
+      (data) => {
+        first.textContent = MSG.pick;
+        if (!wilayas) {
+          wilayas = data;
+          data.forEach((w) => wilayaSel.appendChild(opt(w.c, w.c + " - " + w.n)));
+        }
+        return wilayas;
+      },
+      (err) => {
+        first.textContent = MSG.pick;
+        setError("wilaya", MSG.dataError);
+        throw err;
+      },
+    );
+  };
+  ["focusin", "pointerdown", "touchstart"].forEach((ev) =>
+    form.addEventListener(ev, () => ensureData().catch(() => {}), { once: true, passive: true }),
+  );
+
+  wilayaSel.addEventListener("change", () => {
+    const w = (wilayas || []).find((x) => x.c === wilayaSel.value);
+    communeSel.length = 1;
+    communeSel.disabled = !w;
+    if (w) w.m.forEach((c) => communeSel.appendChild(opt(c[0], c[0])));
     setError("wilaya", "");
   });
 
-  form.addEventListener("input", function (e) {
-    if (e.target.name) setError(e.target.name, "");
-  });
+  form.addEventListener("input", (e) => { if (e.target.name) setError(e.target.name, ""); });
 
-  function validate() {
-    var v = {
-      name: form.elements.namedItem("name").value.trim(),
-      phone: normalizePhone(form.elements.namedItem("phone").value),
-      wilaya: el.wilaya.value,
-      commune: el.commune.value,
-    };
-    var errors = {};
-    if (v.name.length < 2) errors.name = MSG.name;
-    if (!v.phone) errors.phone = MSG.phone;
-    if (!v.wilaya) errors.wilaya = MSG.wilaya;
-    if (!v.commune) errors.commune = MSG.commune;
-    return { values: v, errors: errors };
-  }
-
-  function showErrors(errors) {
-    ["name", "phone", "wilaya", "commune"].forEach(function (k) { setError(k, errors[k]); });
-    var first = Object.keys(errors)[0];
-    var input = first && form.elements.namedItem(first);
+  const showErrors = (errors) => {
+    FIELDS.forEach((k) => setError(k, errors[k]));
+    const input = f(Object.keys(errors)[0] || "");
     if (input && input.focus) input.focus();
-  }
+  };
 
-  form.addEventListener("submit", function (e) {
+  const onSuccess = (json) => {
+    success.textContent = MSG.success;
+    if (json.orderName) {
+      const p = document.createElement("p");
+      p.textContent = MSG.orderNo + json.orderName;
+      success.appendChild(p);
+    }
+    form.hidden = true;
+    success.hidden = false;
+    success.focus();
+    if (cfg.redirectUrl) setTimeout(() => { location.href = cfg.redirectUrl; }, 1500);
+  };
+
+  form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (el.submit.disabled) return;
-    ensureData().catch(function () {});
-    var res = validate();
-    if (!variant || !variant.available) { el.status.textContent = MSG.variant; return; }
-    if (Object.keys(res.errors).length) { showErrors(res.errors); return; }
+    if (submit.disabled) return;
+    ensureData().catch(() => {});
+    if (!variant || !variant.available) { status.textContent = MSG.variant; return; }
+    const v = {
+      name: f("name").value.trim(),
+      phone: normalizePhone(f("phone").value),
+      wilaya: wilayaSel.value,
+      commune: communeSel.value,
+    };
+    const errors = {};
+    FIELDS.forEach((k) => { if (!v[k] || (k === "name" && v[k].length < 2)) errors[k] = MSG[k]; });
+    if (Object.keys(errors).length) { showErrors(errors); return; }
 
-    el.submit.disabled = true;
-    el.submit.textContent = MSG.sending;
-    el.status.textContent = "";
-
-    var body = {
+    submit.disabled = true;
+    submit.textContent = MSG.sending;
+    status.textContent = "";
+    const body = Object.assign(v, {
       clientToken: token,
       productId: cfg.productId,
       variantId: variant.id,
       quantity: qty(),
-      name: res.values.name,
-      phone: res.values.phone,
-      wilaya: res.values.wilaya,
-      commune: res.values.commune,
-      address: form.elements.namedItem("address").value.trim(),
-      note: form.elements.namedItem("note").value.trim(),
-      website: form.elements.namedItem("website").value,
-    };
+      address: f("address").value.trim(),
+      note: f("note").value.trim(),
+      website: f("website").value,
+    });
 
     fetch(cfg.endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body),
     })
-      .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, json: j }; });
-      })
-      .then(function (r) {
-        if (r.json && r.json.ok) return onSuccess(r.json);
+      .then((r) => r.json().catch(() => ({})).then((json) => ({ status: r.status, json })))
+      .then((r) => {
+        if (r.json.ok) return onSuccess(r.json);
         if (r.status === 429) throw new Error(MSG.rate);
-        if (r.json && r.json.errors) {
+        if (r.json.errors) {
           showErrors(r.json.errors);
-          if (r.json.errors.variant) el.status.textContent = MSG.variant;
+          if (r.json.errors.variant) status.textContent = MSG.variant;
           throw new Error("");
         }
         throw new Error(MSG.network);
       })
-      .catch(function (err) {
-        var m = err instanceof TypeError ? MSG.network : err && err.message;
-        if (m) el.status.textContent = m;
-        el.submit.disabled = false;
-        el.submit.textContent = cfg.buttonText;
+      .catch((err) => {
+        const m = err instanceof TypeError ? MSG.network : err && err.message;
+        if (m) status.textContent = m;
+        submit.disabled = false;
+        submit.textContent = cfg.buttonText;
       });
   });
-
-  function onSuccess(json) {
-    el.success.textContent = MSG.success;
-    if (json.orderName) {
-      var p = document.createElement("p");
-      p.textContent = MSG.orderNo + json.orderName;
-      el.success.appendChild(p);
-    }
-    form.hidden = true;
-    el.success.hidden = false;
-    el.success.focus();
-    if (cfg.redirectUrl) setTimeout(function () { window.location.href = cfg.redirectUrl; }, 1500);
-  }
 
   render();
 }
 
-function boot() {
-  document.querySelectorAll("[data-dzcod]").forEach(init);
-}
+const boot = () => document.querySelectorAll("[data-dzcod]").forEach(init);
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
 else boot();
 document.addEventListener("shopify:section:load", boot);

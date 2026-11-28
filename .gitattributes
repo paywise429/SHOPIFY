@@ -1,0 +1,6 @@
+# Keep LF everywhere so theme extension asset sizes match Theme Check limits on Windows too.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.sqlite binary
