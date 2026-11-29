@@ -2,6 +2,9 @@ import prisma from "../db.server";
 import { findLocation, findWilaya } from "../lib/algeria.server";
 import { leadAbandonedPayload } from "../lib/webhook-payloads";
 import { enqueueWebhook, getWebhookConfig } from "../services/webhooks.server";
+import { getSheetsConfig } from "../services/sheets.server";
+import { leadRow } from "../lib/sheets";
+import { localPhone } from "../lib/order-format";
 
 export const ABANDONED_AFTER_MS = 30 * 60_000;
 const CONVERT_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
@@ -69,17 +72,36 @@ export async function sweepAbandonedLeads(limit = 50) {
     orderBy: { createdAt: "asc" },
     take: limit,
   });
-  const configs = new Map<string, Awaited<ReturnType<typeof getWebhookConfig>>>();
+  type Targets = { crm: Awaited<ReturnType<typeof getWebhookConfig>>; sheets: Awaited<ReturnType<typeof getSheetsConfig>> };
+  const configs = new Map<string, Targets>();
   for (const lead of leads) {
-    if (!configs.has(lead.shop)) configs.set(lead.shop, await getWebhookConfig(lead.shop).catch(() => null));
-    const cfg = configs.get(lead.shop);
-    // Mark first so a crash can't double-send; the delivery row then carries the retries.
+    if (!configs.has(lead.shop)) {
+      configs.set(lead.shop, {
+        crm: await getWebhookConfig(lead.shop).catch(() => null),
+        sheets: await getSheetsConfig(lead.shop).catch(() => null),
+      });
+    }
+    const { crm, sheets } = configs.get(lead.shop)!;
+    // Mark first so a crash can't double-send; the delivery rows then carry the retries.
     await prisma.lead.update({ where: { id: lead.id }, data: { notifiedAt: new Date() } });
-    if (!cfg?.sendLeads) continue;
     const where = lead.wilayaCode
       ? (lead.commune && findLocation(lead.wilayaCode, lead.commune)) || findWilaya(lead.wilayaCode)
       : null;
-    await enqueueWebhook(lead.shop, "lead.abandoned", leadAbandonedPayload(lead, where), { leadId: lead.id });
+    if (crm?.sendLeads) {
+      await enqueueWebhook(lead.shop, "lead.abandoned", leadAbandonedPayload(lead, where), { leadId: lead.id });
+    }
+    if (sheets?.sendLeads) {
+      const loc = lead.wilayaCode && lead.commune ? findLocation(lead.wilayaCode, lead.commune) : null;
+      const row = leadRow({
+        date: lead.createdAt,
+        name: lead.name ?? "",
+        phoneLocal: localPhone(lead.phone),
+        wilaya: where ? `${where.wilayaCode} - ${where.wilayaFr} (${where.wilayaAr})` : "",
+        commune: loc ? `${loc.communeFr} (${loc.communeAr})` : (lead.commune ?? ""),
+        product: lead.productTitle ?? "",
+      });
+      await enqueueWebhook(lead.shop, "sheets.lead", { type: "lead", row }, { leadId: lead.id }, "sheets");
+    }
   }
 }
 

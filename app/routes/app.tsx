@@ -25,6 +25,7 @@ export default function App() {
         <s-link href="/app/antispam">Anti-spam</s-link>
         <s-link href="/app/leads">Leads</s-link>
         <s-link href="/app/pixels">Pixels</s-link>
+        <s-link href="/app/sheets">Google Sheets</s-link>
         <s-link href="/app/crm">Link CRM</s-link>
       </s-app-nav>
       <Outlet />

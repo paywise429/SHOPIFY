@@ -22,7 +22,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const [s, deliveries] = await Promise.all([
     prisma.setting.findUnique({ where: { shop: session.shop } }),
-    prisma.webhookDelivery.findMany({ where: { shop: session.shop }, orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.webhookDelivery.findMany({ where: { shop: session.shop, target: "crm" }, orderBy: { createdAt: "desc" }, take: 50 }),
   ]);
   let headerName = "";
   try {

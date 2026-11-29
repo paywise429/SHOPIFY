@@ -18,6 +18,9 @@ import { decrypt } from "../lib/crypto.server";
 import { markLeadsConverted } from "../models/leads.server";
 import { enqueueWebhook, getWebhookConfig } from "../services/webhooks.server";
 import { orderCreatedPayload } from "../lib/webhook-payloads";
+import { orderRow } from "../lib/sheets";
+import { localPhone } from "../lib/order-format";
+import { getSheetsConfig } from "../services/sheets.server";
 import { createCodOrder } from "../services/draft-order.server";
 import { notifyTelegramForOrder } from "../services/telegram.server";
 import { getShippingQuote } from "../models/shipping.server";
@@ -198,6 +201,27 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const logRef = log.id;
     void (async () => {
       await markLeadsConverted(shop, data.clientToken, data.phone, order.orderName);
+
+      const sheets = await getSheetsConfig(shop).catch(() => null);
+      if (sheets?.sendOrders) {
+        const loc = data.location;
+        const row = orderRow({
+          date: new Date(),
+          orderName: order.orderName,
+          name: data.name,
+          phoneLocal: localPhone(data.phone),
+          wilaya: `${loc.wilayaCode} - ${loc.wilayaFr} (${loc.wilayaAr})`,
+          commune: `${loc.communeFr} (${loc.communeAr})`,
+          delivery,
+          product: order.productTitle,
+          variant: order.variantTitle,
+          quantity: data.quantity,
+          total: Number(order.totalAmount),
+          tags: ["COD", ...flags],
+        });
+        await enqueueWebhook(shop, "sheets.order", { type: "order", row }, { orderLogId: logRef }, "sheets");
+      }
+
       const cfg = await getWebhookConfig(shop);
       if (!cfg?.sendOrders) return;
       const payload = orderCreatedPayload({

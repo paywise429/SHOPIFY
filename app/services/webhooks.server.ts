@@ -3,11 +3,15 @@ import type { Prisma } from "@prisma/client";
 import prisma from "../db.server";
 import { decrypt } from "../lib/crypto.server";
 import { safeRequest } from "../lib/safe-http.server";
+import type { SheetCell } from "../lib/sheets";
+import { getSheetsConfig, sendSheetsRow } from "./sheets.server";
 
 // Forwards orders / abandoned leads to the merchant's external CRM or API.
 // Deliveries are stored in the DB and retried by the background loop (jobs.server.ts).
 
 export type WebhookEvent = "order.created" | "lead.abandoned" | "test";
+export type DeliveryTarget = "crm" | "sheets";
+type QueuedEvent = Exclude<WebhookEvent, "test"> | "sheets.order" | "sheets.lead";
 export const MAX_ATTEMPTS = 3;
 const BACKOFF_MS = [60_000, 5 * 60_000]; // after attempt 1, after attempt 2
 const LEASE_MS = 2 * 60_000;
@@ -66,13 +70,14 @@ export async function sendWebhook(cfg: WebhookConfig, event: WebhookEvent, deliv
 /** Queues a delivery and attempts it immediately (non-blocking for the caller). */
 export async function enqueueWebhook(
   shop: string,
-  event: Exclude<WebhookEvent, "test">,
+  event: QueuedEvent,
   payload: Prisma.InputJsonValue,
   refs: { orderLogId?: string; leadId?: string } = {},
+  target: DeliveryTarget = "crm",
 ) {
-  const row = await prisma.webhookDelivery.create({ data: { shop, event, payload, ...refs } });
+  const row = await prisma.webhookDelivery.create({ data: { shop, event, payload, target, ...refs } });
   if (refs.orderLogId) {
-    await prisma.orderLog.update({ where: { id: refs.orderLogId }, data: { crmStatus: "pending" } });
+    await prisma.orderLog.update({ where: { id: refs.orderLogId }, data: { [statusField(target)]: "pending" } });
   }
   void processDelivery(row.id).catch((e) => console.error(`[cod-form] webhook ${row.id}: ${String(e)}`));
   return row.id;
@@ -90,10 +95,18 @@ export async function processDelivery(id: string) {
 
   let result: { ok: boolean; status: number | null; error: string | null };
   try {
-    const cfg = await getWebhookConfig(row.shop);
-    result = cfg
-      ? await sendWebhook(cfg, row.event as WebhookEvent, row.id, row.payload)
-      : { ok: false, status: null, error: "Webhook forwarding is disabled or has no URL." };
+    if (row.target === "sheets") {
+      const cfg = await getSheetsConfig(row.shop);
+      const p = row.payload as { type: "order" | "lead"; row: SheetCell[] };
+      result = cfg
+        ? await sendSheetsRow(cfg, p.type, row.id, p.row)
+        : { ok: false, status: null, error: "Google Sheets is disabled or has no Web App URL." };
+    } else {
+      const cfg = await getWebhookConfig(row.shop);
+      result = cfg
+        ? await sendWebhook(cfg, row.event as WebhookEvent, row.id, row.payload)
+        : { ok: false, status: null, error: "Webhook forwarding is disabled or has no URL." };
+    }
   } catch (e) {
     result = { ok: false, status: null, error: e instanceof Error ? e.message : String(e) };
   }
@@ -112,7 +125,7 @@ export async function processDelivery(id: string) {
   if (row.orderLogId) {
     await prisma.orderLog.update({
       where: { id: row.orderLogId },
-      data: { crmStatus: status },
+      data: { [statusField(row.target as DeliveryTarget)]: status },
     }).catch(() => {});
   }
 }
@@ -146,3 +159,5 @@ export async function sendTestWebhook(cfg: WebhookConfig, shop: string) {
     message: "Test delivery from DZ COD Form",
   });
 }
+
+const statusField = (target: DeliveryTarget) => (target === "sheets" ? "sheetsStatus" : "crmStatus");

@@ -47,6 +47,7 @@ model OrderLog {
   shopifyStatus    String   @default("pending")
   telegramStatus   String   @default("skipped")
   crmStatus        String   @default("skipped")
+  sheetsStatus     String   @default("skipped")
   lastError        String?
   attempts         Int      @default(0)
   createdAt        DateTime @default(now())
@@ -87,6 +88,11 @@ model Setting {
   stickyText         String?
   metaPixelId        String?
   tiktokPixelId      String?
+  sheetsEnabled      Boolean  @default(false) // Google Sheets via Apps Script Web App
+  sheetsUrl          String?
+  sheetsTokenEnc     String? // encrypted shared token checked by the Apps Script
+  sheetsSendOrders   Boolean  @default(true)
+  sheetsSendLeads    Boolean  @default(false)
   hideBuyButton      Boolean  @default(true)
   shippingEnabled    Boolean  @default(false)
   deliveryMode       String   @default("both") // home | desk | both
@@ -145,7 +151,8 @@ model Lead {
 model WebhookDelivery {
   id            String   @id @default(cuid())
   shop          String
-  event         String // order.created | lead.abandoned
+  target        String   @default("crm") // crm (webhook / API) | sheets (Google Sheets)
+  event         String // order.created | lead.abandoned | sheets.order | sheets.lead
   payload       Json
   status        String   @default("pending") // pending | sending | ok | failed
   attempts      Int      @default(0)

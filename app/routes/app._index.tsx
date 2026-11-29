@@ -25,6 +25,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       { href: "/app/antispam", title: "Anti-spam", on: s?.dupCheckEnabled !== false || s?.rateLimitEnabled !== false, text: `Repeat flag ${s?.dupCheckEnabled === false ? "off" : "on"} · Rate limits ${s?.rateLimitEnabled === false ? "off" : "on"}` },
       { href: "/app/leads", title: "Leads", on: Boolean(s?.leadsEnabled), text: s?.leadsEnabled ? `${openLeads} not ordered (7 days)` : "Capture off" },
       { href: "/app/pixels", title: "Pixels", on: Boolean(s?.metaPixelId || s?.tiktokPixelId), text: [s?.metaPixelId && "Meta", s?.tiktokPixelId && "TikTok"].filter(Boolean).join(" + ") || "None" },
+      { href: "/app/sheets", title: "Google Sheets", on: Boolean(s?.sheetsEnabled), text: s?.sheetsEnabled ? [s.sheetsSendOrders && "Orders", s.sheetsSendLeads && "Leads"].filter(Boolean).join(" + ") || "Nothing selected" : "Not connected" },
       { href: "/app/crm", title: "Link CRM", on: Boolean(s?.crmEnabled), text: s?.crmEnabled ? (failedHooks ? `${failedHooks} failed deliveries (7 days)` : "Forwarding") : "Not linked" },
     ],
   };
