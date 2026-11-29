@@ -2,11 +2,12 @@
 // lead.abandoned); the merchant's chosen format is applied at send time, so a fixed
 // mapping also applies to retries. Pure module: shared by server and admin UI.
 
-export type CrmFormat = "default" | "mapping" | "sendibad";
+export type CrmFormat = "default" | "mapping" | "sendibad" | "shopify";
 export const CRM_FORMATS: { value: CrmFormat; label: string }[] = [
   { value: "default", label: "Default JSON" },
   { value: "mapping", label: "Custom field mapping" },
-  { value: "sendibad", label: "Sendibad v1 (POST /api/v1/orders)" },
+  { value: "sendibad", label: "Sendibad (Shopify order webhook URL)" },
+  { value: "shopify", label: "Shopify order webhook (generic COD CRMs)" },
 ];
 
 export type AddressMode = "commune_wilaya" | "commune_wilaya_ar" | "commune" | "wilaya" | "text";
@@ -117,7 +118,16 @@ type Canonical = {
     delivery_type?: string | null;
     delivery_price?: string | null;
   };
-  items?: { product_title?: string; variant_title?: string | null; sku?: string | null; quantity?: number; unit_price?: string | null }[];
+  created_at?: string;
+  items?: {
+    product_id?: string;
+    variant_id?: string;
+    product_title?: string;
+    variant_title?: string | null;
+    sku?: string | null;
+    quantity?: number;
+    unit_price?: string | null;
+  }[];
   lead?: {
     name?: string | null;
     phone?: string;
@@ -192,19 +202,85 @@ export function applyMapping(p: Canonical, m: CrmMapping): Record<string, unknow
   return out;
 }
 
-/** Sendibad v1 order body. Leads have no Sendibad equivalent (returns null). */
-export function sendibadOrder(p: Canonical, m: CrmMapping) {
+const money2 = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v).toFixed(2) : "0.00");
+/** "gid://shopify/Order/5123" -> 5123; null when absent or 0 (test payloads). */
+const gidNumber = (gid: unknown) => {
+  const n = Number(String(gid ?? "").split("/").pop());
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const DELIVERY_NAMES: Record<string, string> = { home: "Home", desk: "Stop Desk" };
+
+/**
+ * Standard Shopify order webhook JSON (orders/create shape) for CRMs that ingest
+ * Shopify webhooks, e.g. Sendibad's /api/hooks/shopify/createdOrder/<token> URL.
+ * Leads have no Shopify equivalent (returns null).
+ */
+export function shopifyOrderWebhook(p: Canonical, m: CrmMapping) {
   if (!p.order) return null;
   const v = fieldValues(p, m);
-  const name = [v.product_title, v.variant].filter((x) => x).join(" - ");
+  const item = p.items?.[0];
+  const currency = String(v.currency ?? "DZD");
+  const fullName = String(v.full_name ?? "").trim();
+  const [first, ...rest] = fullName.split(/\s+/);
+  const firstName = first ?? "";
+  const lastName = rest.join(" ");
+  const quantity = Number(v.quantity ?? 1);
+  const unit = money2(v.unit_price);
+  const shipping = money2(v.shipping_price ?? 0);
+  const subtotal = money2(Number(unit) * quantity);
+  const delivery = v.delivery_type ? DELIVERY_NAMES[String(v.delivery_type)] ?? String(v.delivery_type) : "";
+  const flags = ((p.order as { flags?: string[] }).flags ?? []).filter((f) => f !== "test");
+  const phone = String(v.phone_intl ?? "");
+  const address = {
+    name: fullName,
+    first_name: firstName,
+    last_name: lastName,
+    phone,
+    address1: String(v.address ?? ""),
+    address2: null,
+    city: String(v.commune ?? ""),
+    province: String(v.wilaya ?? ""),
+    province_code: v.wilaya_code ? String(v.wilaya_code) : null,
+    zip: null,
+    country: "Algeria",
+    country_code: "DZ",
+  };
   return {
-    fullName: v.full_name ?? "",
-    phone: v.phone ?? "",
-    address: v.address ?? "",
-    stateCode: num(v.wilaya_code) ?? v.wilaya_code ?? null,
-    city: v.commune ?? "",
-    totalPrice: v.total_price ?? 0,
-    products: [{ name, price: v.unit_price ?? 0, quantity: v.quantity ?? 1, sku: v.sku ?? "" }],
+    id: gidNumber(v.order_id) ?? Date.now(),
+    order_number: Number(String(v.order_ref ?? "").replace(/\D/g, "")) || null,
+    name: v.order_ref ?? "",
+    created_at: p.created_at ?? new Date().toISOString(),
+    phone,
+    email: null,
+    currency,
+    financial_status: "pending",
+    gateway: "Cash on Delivery (COD)",
+    payment_gateway_names: ["Cash on Delivery (COD)"],
+    subtotal_price: subtotal,
+    total_line_items_price: subtotal,
+    total_price: money2(v.total_price),
+    total_shipping_price_set: {
+      shop_money: { amount: shipping, currency_code: currency },
+      presentment_money: { amount: shipping, currency_code: currency },
+    },
+    note: [delivery && `Delivery: ${delivery}`, ...flags.map((f) => `Flag: ${f}`)].filter(Boolean).join("\n"),
+    tags: ["COD", delivery, ...flags].filter(Boolean).join(", "),
+    customer: { first_name: firstName, last_name: lastName, phone, email: null },
+    shipping_address: address,
+    billing_address: address,
+    line_items: [
+      {
+        product_id: gidNumber(item?.product_id),
+        variant_id: gidNumber(item?.variant_id),
+        title: String(v.product_title ?? ""),
+        variant_title: v.variant ? String(v.variant) : null,
+        name: [v.product_title, v.variant].filter(Boolean).join(" - "),
+        sku: v.sku ? String(v.sku) : "",
+        quantity,
+        price: unit,
+      },
+    ],
+    shipping_lines: delivery ? [{ title: delivery, code: delivery, price: shipping }] : [],
   };
 }
 
@@ -212,6 +288,6 @@ export function sendibadOrder(p: Canonical, m: CrmMapping) {
 export function formatPayload(format: CrmFormat, mapping: CrmMapping, payload: unknown): unknown | null {
   const p = payload as Canonical;
   if (format === "mapping") return applyMapping(p, mapping);
-  if (format === "sendibad") return sendibadOrder(p, mapping);
+  if (format === "sendibad" || format === "shopify") return shopifyOrderWebhook(p, mapping);
   return payload;
 }

@@ -27,13 +27,12 @@ type ActionResult =
   | { intent: "test"; ok: boolean; message: string; status?: number | null; response?: string; sent?: string }
   | { intent: "retry"; ok: boolean };
 
-const SENDIBAD_HEADER = "X-API-KEY";
 
 /** Reads the payload format + mapping from the form (used by both Save and Send test). */
 function readFormat(fd: FormData): { format: CrmFormat; mapping: CrmMapping; errors: Record<string, string> } {
   const str = (k: string) => String(fd.get(k) ?? "").trim();
   const raw = str("crmFormat");
-  const format: CrmFormat = raw === "mapping" || raw === "sendibad" ? raw : "default";
+  const format: CrmFormat = raw === "mapping" || raw === "sendibad" || raw === "shopify" ? raw : "default";
   const errors: Record<string, string> = {};
   const fields: CrmMapping["fields"] = {};
   for (const f of MAPPABLE_FIELDS) {
@@ -126,7 +125,8 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   const headerValue = str("headerValue");
 
   const fmt = readFormat(fd);
-  const effectiveHeaderName = headerName || (fmt.format === "sendibad" ? SENDIBAD_HEADER : "");
+  // Header is optional for every format (Sendibad's token lives in the webhook URL).
+  const effectiveHeaderName = headerName;
 
   if (intent === "test") {
     const urlError = url ? validateWebhookUrl(url) : "Enter a URL first.";
@@ -171,7 +171,7 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   if (headerValue && (/[\r\n]/.test(headerValue) || headerValue.length > 2000)) errors.headerValue = "Invalid value.";
   if (headerValue && !effectiveHeaderName) errors.headerName = "Header name is required.";
   if (effectiveHeaderName && !headerValue && !existing?.crmHeadersEnc) {
-    errors.headerValue = fmt.format === "sendibad" ? "Enter your Sendibad API key." : "Header value is required.";
+    errors.headerValue = "Header value is required.";
   }
   if (Object.keys(errors).length) return { intent: "save", ok: false, errors };
 
@@ -324,12 +324,15 @@ export default function LinkCrmPage() {
               </s-stack>
             </div>
 
-            <div hidden={format !== "sendibad"}>
+            <div hidden={format !== "sendibad" && format !== "shopify"}>
               <s-paragraph color="subdued">
-                Sends POST /api/v1/orders bodies: fullName, phone (0661…), address, stateCode (wilaya number), city
-                (commune), totalPrice (with delivery), products[{"{"}name, price, quantity, sku{"}"}]. Paste your Sendibad
-                API key as the header value below (header {SENDIBAD_HEADER}). Abandoned leads are not sent with this
-                preset.
+                {format === "sendibad"
+                  ? "Paste your Sendibad Shopify webhook URL (https://api.sendibad.shop/api/hooks/shopify/createdOrder/…) above. The token is in the URL, so no header is needed."
+                  : "For CRMs that accept Shopify order webhooks."}{" "}
+                Sends Shopify order webhook JSON: id, order_number, name, phone (+213…), currency, total_price,
+                subtotal_price, total_shipping_price_set, note, tags (delivery type), customer, shipping_address
+                (address1, city = commune, province = wilaya, province_code, country DZ) and line_items (title,
+                variant_title, sku, quantity, price). Abandoned leads are not sent with this preset.
               </s-paragraph>
             </div>
 
@@ -360,7 +363,7 @@ export default function LinkCrmPage() {
         <s-section heading="Authentication (optional)">
           <s-stack direction="block" gap="base">
             <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-              <s-text-field label="Custom header name" name="headerName" value={d.headerName} placeholder={format === "sendibad" ? SENDIBAD_HEADER : "Authorization or X-Api-Key"} error={errors.headerName}></s-text-field>
+              <s-text-field label="Custom header name" name="headerName" value={d.headerName} placeholder="Authorization or X-Api-Key (optional)" error={errors.headerName}></s-text-field>
               <s-password-field
                 label="Header value"
                 name="headerValue"

@@ -41,9 +41,9 @@ export async function getWebhookConfig(shop: string): Promise<WebhookConfig | nu
     header,
     secret: s.webhookSecretEnc ? decrypt(s.webhookSecretEnc) : null,
     sendOrders: s.webhookSendOrders,
-    // Sendibad's orders API has no lead equivalent.
-    sendLeads: s.webhookSendLeads && s.crmFormat !== "sendibad",
-    format: (["mapping", "sendibad"].includes(s.crmFormat) ? s.crmFormat : "default") as CrmFormat,
+    // Shopify-webhook presets (Sendibad, generic) have no lead equivalent.
+    sendLeads: s.webhookSendLeads && !["sendibad", "shopify"].includes(s.crmFormat),
+    format: (["mapping", "sendibad", "shopify"].includes(s.crmFormat) ? s.crmFormat : "default") as CrmFormat,
     mapping: parseMapping(s.crmMapping),
   };
 }
