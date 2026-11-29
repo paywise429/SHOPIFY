@@ -1,0 +1,171 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
+// enough when changing adapters.
+// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
+datasource db {
+  provider = "sqlite"
+  url      = "file:dev.sqlite"
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+// One row per storefront submission. Status values: pending | ok | failed | skipped
+model OrderLog {
+  id               String   @id @default(cuid())
+  shop             String
+  clientToken      String   @unique
+  shopifyOrderId   String?
+  shopifyOrderName String?
+  phone            String? // normalized +213…, for duplicate / rate checks
+  productId        String? // Shopify product GID
+  flags            String? // comma-separated, e.g. "suspected-duplicate"
+  payload          Json
+  shopifyStatus    String   @default("pending")
+  telegramStatus   String   @default("skipped")
+  crmStatus        String   @default("skipped")
+  sheetsStatus     String   @default("skipped")
+  lastError        String?
+  attempts         Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([shop, createdAt])
+  @@index([shop, phone, createdAt])
+}
+
+// Rate-limit hits persisted in the DB so limits survive restarts / multiple instances.
+model RateLimitHit {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
+
+// Per-shop app settings. *Enc fields hold AES-256-GCM ciphertext (app/lib/crypto.server.ts).
+model Setting {
+  id                 String   @id @default(cuid())
+  shop               String   @unique
+  telegramEnabled    Boolean  @default(false)
+  telegramTokenEnc   String?
+  telegramChatId     String?
+  telegramTemplate   String?
+  // External webhook / API forwarding (no internal CRM).
+  crmEnabled         Boolean  @default(false)
+  crmUrl             String?
+  crmMethod          String   @default("POST")
+  crmHeadersEnc      String? // encrypted JSON {"name","value"} custom header (e.g. API key)
+  crmPayloadTemplate String? // unused (superseded by crmFormat / crmMapping)
+  crmFormat          String   @default("default") // default | mapping | sendibad
+  crmMapping         String? // JSON: { fields: {source: "target.key"}, address, addressText, static }
+  webhookSecretEnc   String? // encrypted HMAC signing secret
+  webhookSendOrders  Boolean  @default(true)
+  webhookSendLeads   Boolean  @default(false)
+  leadsEnabled       Boolean  @default(false)
+  stickyEnabled      Boolean  @default(true) // mobile sticky "order now" button
+  stickyText         String?
+  metaPixelId        String?
+  tiktokPixelId      String?
+  sheetsEnabled      Boolean  @default(false) // Google Sheets via Apps Script Web App
+  sheetsUrl          String?
+  sheetsTokenEnc     String? // encrypted shared token checked by the Apps Script
+  sheetsSendOrders   Boolean  @default(true)
+  sheetsSendLeads    Boolean  @default(false)
+  hideBuyButton      Boolean  @default(true)
+  shippingEnabled    Boolean  @default(false)
+  deliveryMode       String   @default("both") // home | desk | both
+  sizeOptionNames    String? // comma-separated option names treated as Size
+  colorOptionNames   String? // comma-separated option names treated as Color
+  showSwatches       Boolean  @default(true)
+  showFormImage      Boolean  @default(true)
+  syncThemeGallery   Boolean  @default(true)
+  dupCheckEnabled    Boolean  @default(true) // flag same phone + same product within 24h
+  rateLimitEnabled   Boolean  @default(true) // per-IP and per-phone limits
+  phoneBlocklist     String? // one phone per line
+  turnstileSiteKey   String?
+  turnstileSecretEnc String?
+  buttonText         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+// Delivery price per wilaya, in whole units of the shop currency (DZD).
+// null = that delivery type is not offered for the wilaya.
+model ShippingRate {
+  id         String   @id @default(cuid())
+  shop       String
+  wilayaCode String
+  homePrice  Int?
+  deskPrice  Int?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([shop, wilayaCode])
+}
+
+// Partially filled form (valid phone entered). One row per form render (clientToken).
+model Lead {
+  id           String    @id @default(cuid())
+  shop         String
+  clientToken  String    @unique
+  name         String?
+  phone        String
+  wilayaCode   String?
+  commune      String?
+  productId    String?
+  productTitle String?
+  variantId    String?
+  status       String    @default("open") // open | converted
+  orderName    String?
+  notifiedAt   DateTime? // when the lead.abandoned webhook was queued
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([shop, createdAt])
+  @@index([shop, phone])
+  @@index([status, createdAt])
+}
+
+// Outgoing webhook deliveries; processed by a DB-backed retry loop.
+model WebhookDelivery {
+  id            String   @id @default(cuid())
+  shop          String
+  target        String   @default("crm") // crm (webhook / API) | sheets (Google Sheets)
+  event         String // order.created | lead.abandoned | sheets.order | sheets.lead
+  payload       Json
+  status        String   @default("pending") // pending | sending | ok | failed
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  lastStatus    Int?
+  lastError     String?
+  orderLogId    String?
+  leadId        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([shop, createdAt])
+}

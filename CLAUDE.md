@@ -2,7 +2,8 @@
 
 ## Goal
 Replace the product page's Add-to-cart/Buy-now with a COD order form for Algeria.
-Submitted orders must: (1) be created in Shopify Orders, (2) be pushed to the merchant's Telegram bot, (3) optionally be POSTed to any CRM via a configurable HTTP endpoint.
+Submitted orders must: (1) be created in Shopify Orders, (2) be pushed to the merchant's Telegram bot, (3) optionally be POSTed to any external CRM via a configurable HTTP endpoint.
+Direction: NO internal CRM in this app; external forwarding only (webhooks/integrations). Priority is a fast, clean, high-converting COD form.
 Currently a custom app for ONE store, but build it MULTI-TENANT (all settings keyed by shop domain) so it can be sold later.
 
 ## Rules for you (Claude Code)
@@ -42,7 +43,8 @@ Acceptance: submitting from a product page creates an order tagged COD, payment 
 - Form section: hideBuyButton default, button text. Expose to the storefront via app-owned metafields or block settings (choose the simplest that works; explain in 2 lines).
 Acceptance: order arrives in my Telegram chat within seconds; wrong token shows a clear error in the test button.
 
-## PHASE 3 — CRM + logs + retry
+## PHASE 3 — External order forwarding (webhook) + delivery log + retry
+(No internal CRM: the app only forwards orders to the merchant's external CRM/tools; the log page only shows delivery status.)
 - Settings CRM section: URL, method (POST/PUT), headers (key/value list, encrypted), payload JSON template with placeholders, enable toggle, "Send test" button showing status code + response snippet.
 - CRM sender: timeout 10s, non-blocking, 3 attempts with exponential backoff, state persisted in DB so retries survive restarts (simple DB-backed job loop, no Redis). SSRF protection: only https URLs, block private/loopback IPs.
 - "Orders log" page: table of last 50 OrderLog rows with Shopify/Telegram/CRM status badges, error text, and a "Retry" button for failed integrations.

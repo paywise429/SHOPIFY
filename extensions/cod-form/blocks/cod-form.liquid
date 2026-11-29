@@ -1,0 +1,323 @@
+{%- liquid
+  assign uid = block.id | handleize
+  assign has_variants = true
+  if product.has_only_default_variant
+    assign has_variants = false
+  endif
+
+  assign app_defaults = app.metafields.dzcod
+  assign button_text = block.settings.button_text
+  if button_text == blank
+    assign button_text = app_defaults.button_text.value | default: 'تأكيد الطلب'
+  endif
+
+  assign hide_buttons = true
+  if app_defaults.hide_buy_button
+    assign hide_buttons = app_defaults.hide_buy_button.value
+  endif
+  if block.settings.hide_mode == 'hide'
+    assign hide_buttons = true
+  elsif block.settings.hide_mode == 'show'
+    assign hide_buttons = false
+  endif
+
+  assign ts_key = app_defaults.antispam.value.ts
+  assign sticky_cfg = app_defaults.sticky.value
+  assign sticky_text = button_text
+  assign sticky_on = true
+  if sticky_cfg
+    if sticky_cfg.e == 0
+      assign sticky_on = false
+    endif
+    if sticky_cfg.t != blank
+      assign sticky_text = sticky_cfg.t
+    endif
+  endif
+  assign px = app_defaults.pixels.value
+  assign fb_id = px.fb
+  assign tt_id = px.tt
+  assign leads_on = false
+  if app_defaults.leads.value.e == 1
+    assign leads_on = true
+  endif
+  assign ui = app_defaults.variant_ui.value
+  assign size_names = 'size,taille,pointure,مقاس,المقاس,المقاسات' | split: ','
+  assign color_names = 'color,colour,couleur,لون,اللون,الألوان' | split: ','
+  assign show_swatch = true
+  assign show_img = true
+  assign sync_gallery = true
+  if ui
+    if ui.s
+      assign size_names = ui.s
+    endif
+    if ui.c
+      assign color_names = ui.c
+    endif
+    if ui.sw == 0
+      assign show_swatch = false
+    endif
+    if ui.img == 0
+      assign show_img = false
+    endif
+    if ui.gal == 0
+      assign sync_gallery = false
+    endif
+  endif
+-%}
+{%- if hide_buttons and block.settings.hide_selectors != blank -%}
+  <style>
+    {{ block.settings.hide_selectors | strip_html | strip_newlines }} { display: none !important; }
+  </style>
+{%- endif -%}
+<div
+  class="dzcod"
+  dir="rtl"
+  lang="ar"
+  style="--dzcod-primary: {{ block.settings.primary_color }};"
+  data-dzcod
+  data-dzcod-gallery="{{ sync_gallery }}"
+  {{ block.shopify_attributes }}
+>
+  <script type="application/json" data-dzcod-config>
+    {
+      "endpoint": "/apps/cod-form/submit",
+      "dataUrl": {{ 'algeria.json' | asset_url | json }},
+      "currency": {{ cart.currency.iso_code | json }},
+      "redirectUrl": {{ block.settings.redirect_url | json }},
+      "buttonText": {{ button_text | json }},
+      "productId": {{ product.id | json }},
+      "productTitle": {{ product.title | json }},
+      "leadEndpoint": "/apps/cod-form/lead",
+      "sticky": {%- if sticky_on -%}{{ sticky_text | json }}{%- else -%}null{%- endif -%},
+      "pixels": {"fb": {{ fb_id | default: '' | json }}, "tt": {{ tt_id | default: '' | json }}},
+      "variants": [
+        {%- for v in product.variants -%}
+          {"id": {{ v.id | json }}, "title": {{ v.title | json }}, "price": {{ v.price | json }}, "available": {{ v.available | json }}, "options": {{ v.options | json }}, "media": {{ v.featured_media.id | json }}, "image": {%- if v.featured_image -%}{{ v.featured_image | image_url: width: 600 | json }}{%- else -%}null{%- endif -%}}{%- unless forloop.last -%},{%- endunless -%}
+        {%- endfor -%}
+      ],
+      "selectedVariantId": {{ product.selected_or_first_available_variant.id | json }},
+      "shipping": {{ app.metafields.dzcod.shipping.value | json }},
+      "msg": {
+        "name": "يرجى إدخال الاسم الكامل",
+        "phone": "رقم الهاتف غير صحيح. مثال: 0550123456",
+        "wilaya": "يرجى اختيار الولاية",
+        "commune": "يرجى اختيار البلدية",
+        "variant": "هذا الخيار غير متوفر حالياً",
+        "soldOut": "قد لا يكون هذا الخيار متوفراً حالياً. يمكنك إرسال الطلب وسنؤكد التوفر عند الاتصال بك.",
+        "pick": "اختر الولاية",
+        "loading": "جارٍ التحميل…",
+        "dataError": "تعذّر تحميل قائمة الولايات. أعد تحميل الصفحة.",
+        "sending": "جارٍ إرسال الطلب…",
+        "network": "تعذّر إرسال الطلب. تحقق من الاتصال وحاول مرة أخرى.",
+        "failed": "تعذّر تسجيل الطلب حالياً. يرجى المحاولة مرة أخرى بعد قليل.",
+        "busy": "طلبك قيد المعالجة. انتظر لحظة ثم أعد المحاولة.",
+        "unavailable": "خدمة الطلبات غير متاحة حالياً. يرجى المحاولة لاحقاً.",
+        "preview": "لا يمكن إرسال الطلبات من رابط المعاينة (shopifypreview.com). افتح المنتج من نطاق المتجر.",
+        "noShip": "التوصيل غير متاح لهذه الولاية حالياً.",
+        "pickWilaya": "اختر الولاية",
+        "na": "غير متاح",
+        "captcha": "يرجى إكمال التحقق ثم إعادة المحاولة.",
+        "rate": "لقد أرسلت عدة طلبات. يرجى المحاولة بعد قليل.",
+        "success": "شكراً! تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيد الطلب.",
+        "orderNo": "رقم الطلب: "
+      }
+    }
+  </script>
+  <form class="dzcod__form" novalidate data-dzcod-form>
+    {%- if block.settings.heading != blank -%}
+      <h3 class="dzcod__title">{{ block.settings.heading | escape }}</h3>
+    {%- endif -%}
+
+    {%- if show_img -%}
+      {%- assign img0 = product.selected_or_first_available_variant.featured_image | default: product.featured_image -%}
+      {%- if img0 -%}
+        <img class="dzcod__img" data-dzcod-img src="{{ img0 | image_url: width: 600 }}" alt="{{ img0.alt | default: product.title | escape }}" width="600" height="{{ 600 | divided_by: img0.aspect_ratio | round }}" loading="lazy">
+      {%- endif -%}
+    {%- endif -%}
+
+    {%- if has_variants -%}
+      <div class="dzcod__variants" data-dzcod-variants>
+        {%- for option in product.options_with_values -%}
+          {%- liquid
+            assign oi = forloop.index0
+            assign oname = option.name | downcase | strip
+            assign kind = 'other'
+            if size_names contains oname
+              assign kind = 'size'
+            elsif color_names contains oname
+              assign kind = 'color'
+            endif
+          -%}
+          <fieldset class="dzcod__opt dzcod__opt--{{ kind }}">
+            <legend class="dzcod__label">
+              {%- case kind -%}
+                {%- when 'size' -%}المقاس
+                {%- when 'color' -%}اللون
+                {%- else -%}{{ option.name | escape }}
+              {%- endcase -%}
+            </legend>
+            <div class="dzcod__pills">
+              {%- for value in option.values -%}
+                <label class="dzcod__pill">
+                  <input type="radio" name="dzcod-o{{ oi }}-{{ uid }}" value="{{ value | escape }}" data-i="{{ oi }}">
+                  {%- if kind == 'color' and show_swatch and value.variant.featured_image -%}
+                    <img src="{{ value.variant.featured_image | image_url: width: 96 }}" alt="" width="40" height="40" loading="lazy">
+                  {%- endif -%}
+                  <span>{{ value | escape }}</span>
+                </label>
+              {%- endfor -%}
+            </div>
+          </fieldset>
+        {%- endfor -%}
+      </div>
+    {%- endif -%}
+
+    <div class="dzcod__field">
+      <label class="dzcod__label" for="dzcod-name-{{ uid }}">الاسم الكامل <span aria-hidden="true">*</span></label>
+      <input class="dzcod__input" id="dzcod-name-{{ uid }}" name="name" type="text" autocomplete="name" required maxlength="100" aria-describedby="dzcod-name-{{ uid }}-err">
+      <p class="dzcod__error" id="dzcod-name-{{ uid }}-err" data-dzcod-error="name"></p>
+    </div>
+
+    <div class="dzcod__field">
+      <label class="dzcod__label" for="dzcod-phone-{{ uid }}">رقم الهاتف <span aria-hidden="true">*</span></label>
+      <input class="dzcod__input" id="dzcod-phone-{{ uid }}" name="phone" type="tel" inputmode="tel" dir="ltr" autocomplete="tel" placeholder="05XXXXXXXX" required maxlength="20" aria-describedby="dzcod-phone-{{ uid }}-err">
+      <p class="dzcod__error" id="dzcod-phone-{{ uid }}-err" data-dzcod-error="phone"></p>
+      {%- if leads_on -%}
+        <p class="dzcod__notice">نحفظ اسمك ورقمك لنتمكن من مساعدتك في إتمام طلبك.</p>
+      {%- endif -%}
+    </div>
+
+    <div class="dzcod__row">
+      <div class="dzcod__field">
+        <label class="dzcod__label" for="dzcod-wilaya-{{ uid }}">الولاية <span aria-hidden="true">*</span></label>
+        <select class="dzcod__input" id="dzcod-wilaya-{{ uid }}" name="wilaya" required aria-describedby="dzcod-wilaya-{{ uid }}-err">
+          <option value="">اختر الولاية</option>
+        </select>
+        <p class="dzcod__error" id="dzcod-wilaya-{{ uid }}-err" data-dzcod-error="wilaya"></p>
+      </div>
+      <div class="dzcod__field">
+        <label class="dzcod__label" for="dzcod-commune-{{ uid }}">البلدية <span aria-hidden="true">*</span></label>
+        <select class="dzcod__input" id="dzcod-commune-{{ uid }}" name="commune" required disabled aria-describedby="dzcod-commune-{{ uid }}-err">
+          <option value="">اختر البلدية</option>
+        </select>
+        <p class="dzcod__error" id="dzcod-commune-{{ uid }}-err" data-dzcod-error="commune"></p>
+      </div>
+    </div>
+
+    <div class="dzcod__hp" aria-hidden="true">
+      <label for="dzcod-website-{{ uid }}">Website</label>
+      <input id="dzcod-website-{{ uid }}" name="website" type="text" tabindex="-1" autocomplete="off">
+    </div>
+
+    <fieldset class="dzcod__delivery" hidden data-dzcod-delivery>
+      <legend class="dzcod__label">طريقة التوصيل</legend>
+      <label class="dzcod__radio"><input type="radio" name="delivery" value="home" checked><span>توصيل للمنزل</span><span class="dzcod__price" data-dzcod-price="home"></span></label>
+      <label class="dzcod__radio"><input type="radio" name="delivery" value="desk"><span>التوصيل للمكتب (Stop desk)</span><span class="dzcod__price" data-dzcod-price="desk"></span></label>
+      <p class="dzcod__error" data-dzcod-error="delivery"></p>
+    </fieldset>
+
+    <div class="dzcod__qty-row">
+      <span class="dzcod__label" id="dzcod-qty-{{ uid }}-label">الكمية</span>
+      <div class="dzcod__qty" role="group" aria-labelledby="dzcod-qty-{{ uid }}-label">
+        <button type="button" class="dzcod__qty-btn" data-dzcod-qty="-1" aria-label="إنقاص الكمية">−</button>
+        <input class="dzcod__qty-input" name="quantity" type="number" inputmode="numeric" min="1" max="99" value="1" aria-labelledby="dzcod-qty-{{ uid }}-label">
+        <button type="button" class="dzcod__qty-btn" data-dzcod-qty="1" aria-label="زيادة الكمية">+</button>
+      </div>
+    </div>
+
+    <div class="dzcod__summary dzcod__summary--ship" hidden data-dzcod-ship-row>
+      <span>التوصيل</span>
+      <span class="dzcod__price" data-dzcod-ship></span>
+    </div>
+    <div class="dzcod__summary">
+      <span>المجموع</span>
+      <strong class="dzcod__total" data-dzcod-total aria-live="polite">{{ product.selected_or_first_available_variant.price | money }}</strong>
+    </div>
+
+    {%- if ts_key != blank -%}
+      {%- comment -%}Cloudflare's api.js must load from its own host, so it is injected here only when Turnstile is on.{%- endcomment -%}
+      <script>
+        if (!window.turnstile && !document.querySelector('script[src*="challenges.cloudflare.com"]')) {
+          var dzTs = document.createElement('script');
+          dzTs.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+          dzTs.async = true;
+          document.head.appendChild(dzTs);
+        }
+      </script>
+      <div class="cf-turnstile dzcod__captcha" data-sitekey="{{ ts_key | escape }}" data-language="ar" data-size="flexible" data-appearance="interaction-only"></div>
+      <p class="dzcod__error" data-dzcod-error="captcha"></p>
+    {%- endif -%}
+
+    <p class="dzcod__status" role="alert" data-dzcod-status></p>
+
+    <button type="submit" class="dzcod__submit" data-dzcod-submit>{{ button_text | escape }}</button>
+  </form>
+  <div class="dzcod__success" role="status" tabindex="-1" hidden data-dzcod-success></div>
+  {%- if leads_on -%}
+    <script src="{{ 'cod-form-leads.js' | asset_url }}" defer></script>
+  {%- endif -%}
+  {%- if sticky_on -%}
+    <script src="{{ 'cod-form-sticky.js' | asset_url }}" defer></script>
+  {%- endif -%}
+  {%- if fb_id != blank or tt_id != blank -%}
+    <script src="{{ 'cod-form-pixels.js' | asset_url }}" defer></script>
+  {%- endif -%}
+  {%- if show_img or sync_gallery -%}
+    <script src="{{ 'cod-form-media.js' | asset_url }}" defer></script>
+  {%- endif -%}
+</div>
+
+{% schema %}
+{
+  "name": "DZ COD Form",
+  "target": "section",
+  "enabled_on": {
+    "templates": ["product"]
+  },
+  "javascript": "cod-form.js",
+  "stylesheet": "cod-form.css",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Heading",
+      "default": "اطلب الآن والدفع عند الاستلام"
+    },
+    {
+      "type": "text",
+      "id": "button_text",
+      "label": "Button text",
+      "info": "Leave empty to use the text from the app's Settings page."
+    },
+    {
+      "type": "color",
+      "id": "primary_color",
+      "label": "Primary color",
+      "default": "#16a34a"
+    },
+    {
+      "type": "select",
+      "id": "hide_mode",
+      "label": "Native Add to cart / Buy now buttons",
+      "options": [
+        { "value": "default", "label": "Use app setting" },
+        { "value": "hide", "label": "Hide" },
+        { "value": "show", "label": "Show" }
+      ],
+      "default": "default"
+    },
+    {
+      "type": "textarea",
+      "id": "hide_selectors",
+      "label": "CSS selectors to hide",
+      "info": "Comma-separated. Used when the option above is on.",
+      "default": "form[action*=\"/cart/add\"] [type=submit], .shopify-payment-button, .product-form__buttons, .product-form__submit, product-form .product-form__buttons, .product__submit, .add-to-cart, .btn--add-to-cart, button[name=\"add\"]"
+    },
+    {
+      "type": "url",
+      "id": "redirect_url",
+      "label": "Redirect after success (optional)"
+    }
+  ]
+}
+{% endschema %}
