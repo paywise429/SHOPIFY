@@ -8,12 +8,6 @@ const loadData = (url) =>
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .catch((e) => { dataPromise = null; throw e; }));
 
-const uuid = () => {
-  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-  const r = () => Math.random().toString(36).slice(2, 10);
-  return "t" + Date.now().toString(36) + r() + r() + r();
-};
-
 const normalizePhone = (raw) => {
   const s = String(raw || "").replace(/[\s\-.()]/g, "");
   const m = s.match(/^(?:\+213|00213)0?([567]\d{8})$/) || s.match(/^0([567]\d{8})$/);
@@ -29,15 +23,10 @@ function init(root) {
   const cfg = JSON.parse(cfgEl.textContent);
   const MSG = cfg.msg;
   const f = (n) => form.elements.namedItem(n);
-  const token = uuid();
+  const token = crypto.randomUUID();
   root.dataset.dzcodToken = token;
   const t0 = Date.now();
   const ts = $(".cf-turnstile");
-  if (ts && !window.turnstile) {
-    const sc = document.createElement("script");
-    sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-    document.head.append(sc);
-  }
   const variants = cfg.variants || [];
   const wilayaSel = f("wilaya");
   const communeSel = f("commune");
@@ -63,6 +52,7 @@ function init(root) {
     });
   }
   let wilayas = null;
+  let amount = 0;
   let variant = variants.find((v) => v.id === cfg.selectedVariantId) || variants[0] || null;
 
   const fmt = new Intl.NumberFormat("ar-DZ", { style: "currency", currency: cfg.currency || "DZD" });
@@ -99,7 +89,8 @@ function init(root) {
       fee = r || 0;
       shipEl.textContent = !w ? MSG.pickWilaya : r == null ? MSG.na : fmt.format(r);
     }
-    total.textContent = fmt.format(((variant ? variant.price : 0) * qty()) / 100 + fee);
+    amount = ((variant ? variant.price : 0) * qty()) / 100 + fee;
+    total.textContent = fmt.format(amount);
     const soldOut = !!variant && !variant.available;
     status.textContent = !variant ? MSG.variant : noShip ? MSG.noShip : soldOut ? MSG.soldOut : "";
     status.classList.toggle("dzcod__status--warn", soldOut && !noShip);
@@ -179,6 +170,10 @@ function init(root) {
       p.textContent = MSG.orderNo + json.orderName;
       success.appendChild(p);
     }
+    root.dispatchEvent(new CustomEvent("dzcod:order", {
+      bubbles: true,
+      detail: Object.assign({ value: +json.total || amount, variant, quantity: qty(), token }, json),
+    }));
     form.hidden = true;
     success.hidden = false;
     success.focus();

@@ -141,7 +141,7 @@ const STATUS_TONE: Record<string, "success" | "critical" | "warning" | "info"> =
   sending: "info",
 };
 
-export default function WebhooksPage() {
+export default function LinkCrmPage() {
   const d = useLoaderData<typeof loader>();
   const save = useFetcher<ActionResult>();
   const test = useFetcher<ActionResult>();
@@ -153,7 +153,7 @@ export default function WebhooksPage() {
   const testResult = test.data?.intent === "test" ? test.data : undefined;
 
   useEffect(() => {
-    if (save.state === "idle" && saveResult?.ok) shopify.toast.show("Webhook settings saved");
+    if (save.state === "idle" && saveResult?.ok) shopify.toast.show("CRM link saved");
   }, [save.state, saveResult, shopify]);
 
   const runTest = () => {
@@ -164,7 +164,7 @@ export default function WebhooksPage() {
   };
 
   return (
-    <s-page heading="Webhook / API forwarding">
+    <s-page heading="Link CRM">
       <save.Form method="post" ref={formRef}>
         <input type="hidden" name="intent" value="save" />
         {saveResult?.ok && saveResult.newSecret ? (
@@ -174,7 +174,7 @@ export default function WebhooksPage() {
         ) : null}
         {saveResult && !saveResult.ok ? <s-banner tone="critical">Fix the highlighted fields and save again.</s-banner> : null}
 
-        <s-section heading="Endpoint">
+        <s-section heading="Webhook / API endpoint">
           <s-stack direction="block" gap="base">
             <s-paragraph color="subdued">
               Sends a JSON copy of each new order (and, optionally, abandoned-form leads) to your CRM, Google

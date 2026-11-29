@@ -83,6 +83,10 @@ model Setting {
   webhookSendOrders  Boolean  @default(true)
   webhookSendLeads   Boolean  @default(false)
   leadsEnabled       Boolean  @default(false)
+  stickyEnabled      Boolean  @default(true) // mobile sticky "order now" button
+  stickyText         String?
+  metaPixelId        String?
+  tiktokPixelId      String?
   hideBuyButton      Boolean  @default(true)
   shippingEnabled    Boolean  @default(false)
   deliveryMode       String   @default("both") // home | desk | both

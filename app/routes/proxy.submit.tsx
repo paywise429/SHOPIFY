@@ -223,7 +223,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       await enqueueWebhook(shop, "order.created", payload, { orderLogId: logRef });
     })().catch((e) => console.error(`[cod-form] post-order tasks failed for ${shop}: ${String(e)}`));
 
-    return json({ ok: true, orderName: order.orderName });
+    // total/currency let the storefront report the real order value to ad pixels.
+    return json({ ok: true, orderName: order.orderName, total: order.totalAmount, currency: order.currencyCode });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error(`[cod-form] order creation failed for ${shop}: ${message}`);

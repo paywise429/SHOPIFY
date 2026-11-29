@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigate } from "react-router";
+import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
@@ -8,6 +8,15 @@ import prisma from "../db.server";
 import { findWilaya } from "../lib/algeria.server";
 import { displayPhone } from "../lib/order-format";
 import { listLeads } from "../models/leads.server";
+import { publishStorefront, saveSettings } from "../models/settings.server";
+import { isOn, published, SaveBanners, useSaveToast, type SaveResult } from "../components/save-feedback";
+
+export const action = async ({ request }: ActionFunctionArgs): Promise<SaveResult> => {
+  const { session, admin } = await authenticate.admin(request);
+  const fd = await request.formData();
+  await saveSettings(session.shop, { leadsEnabled: isOn(fd, "leadsEnabled") });
+  return published(await publishStorefront(admin, session.shop));
+};
 
 type Status = "open" | "converted" | "all";
 
@@ -42,6 +51,8 @@ export default function LeadsPage() {
   const navigate = useNavigate();
   const shopify = useAppBridge();
   const [exporting, setExporting] = useState(false);
+  const toggle = useFetcher<SaveResult>();
+  useSaveToast(toggle, "Lead capture setting saved");
 
   // Fetch (App Bridge adds the session token), then save the file client-side.
   const exportCsv = async () => {
@@ -65,12 +76,22 @@ export default function LeadsPage() {
 
   return (
     <s-page heading="Leads (abandoned forms)">
-      {!enabled ? (
-        <s-banner tone="info">
-          Lead capture is off. Turn on &quot;Save partially filled forms as leads&quot; in Settings.
-        </s-banner>
-      ) : null}
-      <s-section>
+      <toggle.Form method="post">
+        <SaveBanners result={toggle.data} />
+        <s-section heading="Capture">
+          <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+            <s-switch
+              label="Save partially filled forms as leads"
+              name="leadsEnabled"
+              value="on"
+              details="Once a valid phone number is typed, name, phone, wilaya and product are saved. The form shows a one-line notice. Leads are deleted after 90 days."
+              {...(enabled ? { checked: true } : {})}
+            ></s-switch>
+            <s-button type="submit" {...(toggle.state !== "idle" ? { loading: true } : {})}>Save</s-button>
+          </s-grid>
+        </s-section>
+      </toggle.Form>
+      <s-section heading="Leads">
         <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="end">
           <s-select
             label="Show"

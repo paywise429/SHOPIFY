@@ -22,6 +22,20 @@
   endif
 
   assign ts_key = app_defaults.antispam.value.ts
+  assign sticky_cfg = app_defaults.sticky.value
+  assign sticky_text = button_text
+  assign sticky_on = true
+  if sticky_cfg
+    if sticky_cfg.e == 0
+      assign sticky_on = false
+    endif
+    if sticky_cfg.t != blank
+      assign sticky_text = sticky_cfg.t
+    endif
+  endif
+  assign px = app_defaults.pixels.value
+  assign fb_id = px.fb
+  assign tt_id = px.tt
   assign leads_on = false
   if app_defaults.leads.value.e == 1
     assign leads_on = true
@@ -74,6 +88,8 @@
       "productId": {{ product.id | json }},
       "productTitle": {{ product.title | json }},
       "leadEndpoint": "/apps/cod-form/lead",
+      "sticky": {%- if sticky_on -%}{{ sticky_text | json }}{%- else -%}null{%- endif -%},
+      "pixels": {"fb": {{ fb_id | default: '' | json }}, "tt": {{ tt_id | default: '' | json }}},
       "variants": [
         {%- for v in product.variants -%}
           {"id": {{ v.id | json }}, "title": {{ v.title | json }}, "price": {{ v.price | json }}, "available": {{ v.available | json }}, "options": {{ v.options | json }}, "media": {{ v.featured_media.id | json }}, "image": {%- if v.featured_image -%}{{ v.featured_image | image_url: width: 600 | json }}{%- else -%}null{%- endif -%}}{%- unless forloop.last -%},{%- endunless -%}
@@ -219,7 +235,15 @@
     </div>
 
     {%- if ts_key != blank -%}
-      {%- comment -%}Cloudflare's api.js must load from its own host; cod-form.js injects it only when this widget exists.{%- endcomment -%}
+      {%- comment -%}Cloudflare's api.js must load from its own host, so it is injected here only when Turnstile is on.{%- endcomment -%}
+      <script>
+        if (!window.turnstile && !document.querySelector('script[src*="challenges.cloudflare.com"]')) {
+          var dzTs = document.createElement('script');
+          dzTs.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+          dzTs.async = true;
+          document.head.appendChild(dzTs);
+        }
+      </script>
       <div class="cf-turnstile dzcod__captcha" data-sitekey="{{ ts_key | escape }}" data-language="ar" data-size="flexible" data-appearance="interaction-only"></div>
       <p class="dzcod__error" data-dzcod-error="captcha"></p>
     {%- endif -%}
@@ -231,6 +255,12 @@
   <div class="dzcod__success" role="status" tabindex="-1" hidden data-dzcod-success></div>
   {%- if leads_on -%}
     <script src="{{ 'cod-form-leads.js' | asset_url }}" defer></script>
+  {%- endif -%}
+  {%- if sticky_on -%}
+    <script src="{{ 'cod-form-sticky.js' | asset_url }}" defer></script>
+  {%- endif -%}
+  {%- if fb_id != blank or tt_id != blank -%}
+    <script src="{{ 'cod-form-pixels.js' | asset_url }}" defer></script>
   {%- endif -%}
   {%- if show_img or sync_gallery -%}
     <script src="{{ 'cod-form-media.js' | asset_url }}" defer></script>
