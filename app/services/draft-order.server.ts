@@ -8,6 +8,7 @@ const VARIANT_QUERY = `#graphql
     productVariant(id: $id) {
       id
       title
+      sku
       price
       availableForSale
       selectedOptions {
@@ -79,6 +80,7 @@ export type CreateOrderResult =
       productId: string;
       variantId: string;
       unitPrice: string;
+      sku: string;
       currencyCode: string;
       totalAmount: string;
       shipping: string;
@@ -139,6 +141,7 @@ type VariantData = {
     id: string;
     title: string;
     price: string;
+    sku: string | null;
     availableForSale: boolean;
     selectedOptions: { name: string; value: string }[];
     product: { id: string; title: string };
@@ -230,6 +233,7 @@ export async function createCodOrder(
     productId: v.product.id,
     variantId: v.id,
     unitPrice: v.price,
+    sku: v.sku ?? "",
     currencyCode: shop.currencyCode,
     totalAmount: order.totalPriceSet.shopMoney.amount,
     shipping: delivery ? formatMoney({ amount: String(delivery.price), currencyCode: shop.currencyCode }) : "",

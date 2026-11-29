@@ -28,6 +28,7 @@ export function orderCreatedPayload(o: {
   color: string;
   quantity: number;
   unitPrice: string;
+  sku?: string;
 }) {
   const l = o.location;
   return {
@@ -58,6 +59,7 @@ export function orderCreatedPayload(o: {
         product_title: o.productTitle,
         variant_id: o.variantId,
         variant_title: o.variantTitle === "Default Title" ? null : o.variantTitle,
+        sku: o.sku || null,
         size: o.size || null,
         color: o.color || null,
         quantity: o.quantity,

@@ -5,6 +5,9 @@ import { decrypt } from "../lib/crypto.server";
 import { safeRequest } from "../lib/safe-http.server";
 import type { SheetCell } from "../lib/sheets";
 import { getSheetsConfig, sendSheetsRow } from "./sheets.server";
+import { formatPayload, parseMapping, type CrmFormat, type CrmMapping } from "../lib/crm-format";
+import { orderCreatedPayload } from "../lib/webhook-payloads";
+import { findLocation } from "../lib/algeria.server";
 
 // Forwards orders / abandoned leads to the merchant's external CRM or API.
 // Deliveries are stored in the DB and retried by the background loop (jobs.server.ts).
@@ -23,6 +26,8 @@ export type WebhookConfig = {
   secret: string | null;
   sendOrders: boolean;
   sendLeads: boolean;
+  format: CrmFormat;
+  mapping: CrmMapping;
 };
 
 /** Decrypted config, or null when forwarding is disabled / not configured. */
@@ -36,7 +41,10 @@ export async function getWebhookConfig(shop: string): Promise<WebhookConfig | nu
     header,
     secret: s.webhookSecretEnc ? decrypt(s.webhookSecretEnc) : null,
     sendOrders: s.webhookSendOrders,
-    sendLeads: s.webhookSendLeads,
+    // Sendibad's orders API has no lead equivalent.
+    sendLeads: s.webhookSendLeads && s.crmFormat !== "sendibad",
+    format: (["mapping", "sendibad"].includes(s.crmFormat) ? s.crmFormat : "default") as CrmFormat,
+    mapping: parseMapping(s.crmMapping),
   };
 }
 
@@ -45,7 +53,12 @@ export const signPayload = (secret: string, timestamp: string, body: string) =>
   createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");
 
 export async function sendWebhook(cfg: WebhookConfig, event: WebhookEvent, deliveryId: string, payload: unknown) {
-  const body = JSON.stringify(payload);
+  const formatted = formatPayload(cfg.format, cfg.mapping, payload);
+  if (formatted === null) {
+    return { ok: true, skipped: true, status: null, error: null, sentBody: "", snippet: "" };
+  }
+  // The signature covers the exact bytes sent, whatever the format.
+  const body = JSON.stringify(formatted);
   const timestamp = String(Math.floor(Date.now() / 1000));
   const headers: Record<string, string> = {
     "Content-Type": "application/json; charset=utf-8",
@@ -57,13 +70,15 @@ export async function sendWebhook(cfg: WebhookConfig, event: WebhookEvent, deliv
   if (cfg.secret) headers["X-DZCOD-Signature"] = `sha256=${signPayload(cfg.secret, timestamp, body)}`;
   if (cfg.header) headers[cfg.header.name] = cfg.header.value;
   const res = await safeRequest(cfg.url, { method: cfg.method, headers, body });
-  if ("error" in res) return { ok: false as const, status: null, error: res.error };
+  if ("error" in res) return { ok: false, skipped: false, status: null, error: res.error, sentBody: body, snippet: "" };
   const ok = res.status >= 200 && res.status < 300;
   return {
     ok,
+    skipped: false,
     status: res.status,
     error: ok ? null : `HTTP ${res.status}: ${res.body.slice(0, 300)}`,
-    snippet: res.body.slice(0, 300),
+    sentBody: body,
+    snippet: res.body.slice(0, 1000),
   };
 }
 
@@ -93,7 +108,7 @@ export async function processDelivery(id: string) {
   if (claim.count !== 1) return;
   const row = await prisma.webhookDelivery.findUniqueOrThrow({ where: { id } });
 
-  let result: { ok: boolean; status: number | null; error: string | null };
+  let result: { ok: boolean; status: number | null; error: string | null; skipped?: boolean };
   try {
     if (row.target === "sheets") {
       const cfg = await getSheetsConfig(row.shop);
@@ -112,7 +127,7 @@ export async function processDelivery(id: string) {
   }
 
   const finalFail = !result.ok && row.attempts >= MAX_ATTEMPTS;
-  const status = result.ok ? "ok" : finalFail ? "failed" : "pending";
+  const status = result.skipped ? "skipped" : result.ok ? "ok" : finalFail ? "failed" : "pending";
   await prisma.webhookDelivery.update({
     where: { id },
     data: {
@@ -151,13 +166,30 @@ export async function retryDelivery(shop: string, id: string) {
   return res.count === 1;
 }
 
+/** Sends a sample order (marked as a test) through the selected format. */
 export async function sendTestWebhook(cfg: WebhookConfig, shop: string) {
-  return sendWebhook(cfg, "test", `test-${randomUUID()}`, {
-    event: "test",
-    created_at: new Date().toISOString(),
+  const sample = orderCreatedPayload({
     shop,
-    message: "Test delivery from DZ COD Form",
+    orderId: "gid://shopify/Order/0",
+    orderName: "#TEST-1001",
+    totalAmount: "3400.00",
+    currencyCode: "DZD",
+    flags: ["test"],
+    name: "Test Customer",
+    phone: "+213550123456",
+    location: findLocation("16", "Bab Ezzouar")!,
+    delivery: { type: "home", price: 400 },
+    productId: "gid://shopify/Product/0",
+    productTitle: "Test product",
+    variantId: "gid://shopify/ProductVariant/0",
+    variantTitle: "M / Red",
+    size: "M",
+    color: "Red",
+    quantity: 1,
+    unitPrice: "3000.00",
+    sku: "TEST-SKU",
   });
+  return sendWebhook(cfg, "test", `test-${randomUUID()}`, { ...sample, test: true });
 }
 
 const statusField = (target: DeliveryTarget) => (target === "sheets" ? "sheetsStatus" : "crmStatus");

@@ -243,6 +243,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         color: order.color,
         quantity: data.quantity,
         unitPrice: order.unitPrice,
+        sku: order.sku,
       });
       await enqueueWebhook(shop, "order.created", payload, { orderLogId: logRef });
     })().catch((e) => console.error(`[cod-form] post-order tasks failed for ${shop}: ${String(e)}`));

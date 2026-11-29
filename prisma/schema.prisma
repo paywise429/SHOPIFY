@@ -79,7 +79,9 @@ model Setting {
   crmUrl             String?
   crmMethod          String   @default("POST")
   crmHeadersEnc      String? // encrypted JSON {"name","value"} custom header (e.g. API key)
-  crmPayloadTemplate String? // unused: payloads use a fixed JSON schema
+  crmPayloadTemplate String? // unused (superseded by crmFormat / crmMapping)
+  crmFormat          String   @default("default") // default | mapping | sendibad
+  crmMapping         String? // JSON: { fields: {source: "target.key"}, address, addressText, static }
   webhookSecretEnc   String? // encrypted HMAC signing secret
   webhookSendOrders  Boolean  @default(true)
   webhookSendLeads   Boolean  @default(false)

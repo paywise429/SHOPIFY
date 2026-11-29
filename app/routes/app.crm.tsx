@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useFetcher, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
@@ -9,12 +9,65 @@ import prisma from "../db.server";
 import { decrypt, encrypt, EncryptionKeyError } from "../lib/crypto.server";
 import { validateWebhookUrl } from "../lib/safe-http.server";
 import { retryDelivery, sendTestWebhook, type WebhookConfig } from "../services/webhooks.server";
+import {
+  ADDRESS_MODES,
+  checkConflicts,
+  checkPath,
+  CRM_FORMATS,
+  MAPPABLE_FIELDS,
+  parseMapping,
+  type AddressMode,
+  type CrmFormat,
+  type CrmMapping,
+} from "../lib/crm-format";
 
 type ActionResult =
   | { intent: "save"; ok: true; newSecret?: string }
   | { intent: "save"; ok: false; errors: Record<string, string> }
-  | { intent: "test"; ok: boolean; message: string }
+  | { intent: "test"; ok: boolean; message: string; status?: number | null; response?: string; sent?: string }
   | { intent: "retry"; ok: boolean };
+
+const SENDIBAD_HEADER = "X-API-KEY";
+
+/** Reads the payload format + mapping from the form (used by both Save and Send test). */
+function readFormat(fd: FormData): { format: CrmFormat; mapping: CrmMapping; errors: Record<string, string> } {
+  const str = (k: string) => String(fd.get(k) ?? "").trim();
+  const raw = str("crmFormat");
+  const format: CrmFormat = raw === "mapping" || raw === "sendibad" ? raw : "default";
+  const errors: Record<string, string> = {};
+  const fields: CrmMapping["fields"] = {};
+  for (const f of MAPPABLE_FIELDS) {
+    const target = str(`map_${f.key}`);
+    if (!target) continue;
+    const e = checkPath(target);
+    if (e) errors[`map_${f.key}`] = e;
+    else fields[f.key] = target;
+  }
+  const address = (ADDRESS_MODES.some((m) => m.value === str("mapAddress")) ? str("mapAddress") : "commune_wilaya") as AddressMode;
+  const addressText = str("mapAddressText").slice(0, 200);
+  let staticFields: Record<string, unknown> | undefined;
+  const staticRaw = str("mapStatic");
+  if (staticRaw) {
+    try {
+      const parsed: unknown = JSON.parse(staticRaw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+      if (staticRaw.length > 2000) errors.mapStatic = "Keep extra fields under 2000 characters.";
+      const bad = Object.keys(parsed).find((k) => checkPath(k));
+      if (bad) errors.mapStatic = `"${bad}" is not a valid key.`;
+      staticFields = parsed as Record<string, unknown>;
+    } catch {
+      errors.mapStatic = 'Must be a JSON object, e.g. {"source": "shopify"}.';
+    }
+  }
+  if (format === "mapping") {
+    const targets = Object.values(fields).concat(Object.keys(staticFields ?? {})) as string[];
+    const conflict = checkConflicts(targets);
+    if (conflict) errors.mapping = conflict;
+    if (!Object.keys(fields).length) errors.mapping = "Map at least one field.";
+    if (address === "text" && !addressText) errors.mapAddressText = "Enter the fixed address text.";
+  }
+  return { format, mapping: { fields, address, addressText: addressText || undefined, static: staticFields }, errors };
+}
 
 const RESERVED = /^(host|content-type|content-length|connection|user-agent|x-dzcod-.*)$/i;
 
@@ -36,6 +89,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     method: s?.crmMethod === "PUT" ? "PUT" : "POST",
     sendOrders: s?.webhookSendOrders ?? true,
     sendLeads: s?.webhookSendLeads ?? false,
+    format: (s?.crmFormat ?? "default") as CrmFormat,
+    mapping: parseMapping(s?.crmMapping),
     headerName, // the value is never sent to the browser
     headerSet: Boolean(s?.crmHeadersEnc),
     secretSet: Boolean(s?.webhookSecretEnc),
@@ -70,27 +125,42 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   const headerName = str("headerName");
   const headerValue = str("headerValue");
 
+  const fmt = readFormat(fd);
+  const effectiveHeaderName = headerName || (fmt.format === "sendibad" ? SENDIBAD_HEADER : "");
+
   if (intent === "test") {
     const urlError = url ? validateWebhookUrl(url) : "Enter a URL first.";
     if (urlError) return { intent: "test", ok: false, message: urlError };
+    const fmtError = Object.values(fmt.errors)[0];
+    if (fmtError) return { intent: "test", ok: false, message: `Fix the payload format first: ${fmtError}` };
     let header: WebhookConfig["header"] = null;
     let secret: string | null = null;
     try {
-      if (headerName && headerValue) header = { name: headerName, value: headerValue };
-      else if (existing?.crmHeadersEnc && !fd.get("removeHeader")) header = JSON.parse(decrypt(existing.crmHeadersEnc));
+      if (effectiveHeaderName && headerValue) header = { name: effectiveHeaderName, value: headerValue };
+      else if (existing?.crmHeadersEnc && !fd.get("removeHeader")) {
+        const saved = JSON.parse(decrypt(existing.crmHeadersEnc)) as { name: string; value: string };
+        header = { name: effectiveHeaderName || saved.name, value: saved.value };
+      }
       if (existing?.webhookSecretEnc && !fd.get("removeSecret")) secret = decrypt(existing.webhookSecretEnc);
     } catch (e) {
       return { intent: "test", ok: false, message: e instanceof Error ? e.message : "Cannot decrypt saved secrets." };
     }
-    const r = await sendTestWebhook({ url, method, header, secret, sendOrders: true, sendLeads: true }, shop);
-    const snippet = "snippet" in r && r.snippet ? ` — ${r.snippet.slice(0, 200)}` : "";
-    return r.ok
-      ? { intent: "test", ok: true, message: `Delivered: HTTP ${r.status}${snippet}` }
-      : { intent: "test", ok: false, message: `${r.error ?? "Failed"}` };
+    const r = await sendTestWebhook(
+      { url, method, header, secret, sendOrders: true, sendLeads: true, format: fmt.format, mapping: fmt.mapping },
+      shop,
+    );
+    return {
+      intent: "test",
+      ok: r.ok,
+      status: r.status,
+      message: r.ok ? `Delivered: HTTP ${r.status}` : r.status ? `Your endpoint answered HTTP ${r.status}` : (r.error ?? "Failed"),
+      response: r.snippet,
+      sent: r.sentBody ? JSON.stringify(JSON.parse(r.sentBody), null, 2) : "",
+    };
   }
 
   const enabled = fd.get("enabled") !== null;
-  const errors: Record<string, string> = {};
+  const errors: Record<string, string> = { ...fmt.errors };
   if (url) {
     const e = validateWebhookUrl(url);
     if (e) errors.url = e;
@@ -99,8 +169,10 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
     errors.headerName = "Use letters, digits and dashes; standard and X-DZCOD-* headers are reserved.";
   }
   if (headerValue && (/[\r\n]/.test(headerValue) || headerValue.length > 2000)) errors.headerValue = "Invalid value.";
-  if (headerValue && !headerName) errors.headerName = "Header name is required.";
-  if (headerName && !headerValue && !existing?.crmHeadersEnc) errors.headerValue = "Header value is required.";
+  if (headerValue && !effectiveHeaderName) errors.headerName = "Header name is required.";
+  if (effectiveHeaderName && !headerValue && !existing?.crmHeadersEnc) {
+    errors.headerValue = fmt.format === "sendibad" ? "Enter your Sendibad API key." : "Header value is required.";
+  }
   if (Object.keys(errors).length) return { intent: "save", ok: false, errors };
 
   const newSecret = fd.get("generateSecret") ? randomBytes(32).toString("hex") : undefined;
@@ -108,11 +180,12 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   let webhookSecretEnc: string | null | undefined;
   try {
     if (fd.get("removeHeader")) crmHeadersEnc = null;
-    else if (headerName && headerValue) crmHeadersEnc = encrypt(JSON.stringify({ name: headerName, value: headerValue }));
-    else if (headerName && existing?.crmHeadersEnc) {
+    else if (effectiveHeaderName && headerValue) {
+      crmHeadersEnc = encrypt(JSON.stringify({ name: effectiveHeaderName, value: headerValue }));
+    } else if (effectiveHeaderName && existing?.crmHeadersEnc) {
       // Rename the header but keep the saved value.
       const prev = JSON.parse(decrypt(existing.crmHeadersEnc)) as { value: string };
-      crmHeadersEnc = encrypt(JSON.stringify({ name: headerName, value: prev.value }));
+      crmHeadersEnc = encrypt(JSON.stringify({ name: effectiveHeaderName, value: prev.value }));
     }
     if (newSecret) webhookSecretEnc = encrypt(newSecret);
     else if (fd.get("removeSecret")) webhookSecretEnc = null;
@@ -127,6 +200,8 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
     crmMethod: method,
     webhookSendOrders: fd.get("sendOrders") !== null,
     webhookSendLeads: fd.get("sendLeads") !== null,
+    crmFormat: fmt.format,
+    crmMapping: JSON.stringify(fmt.mapping),
     ...(crmHeadersEnc !== undefined ? { crmHeadersEnc } : {}),
     ...(webhookSecretEnc !== undefined ? { webhookSecretEnc } : {}),
   };
@@ -139,6 +214,7 @@ const STATUS_TONE: Record<string, "success" | "critical" | "warning" | "info"> =
   failed: "critical",
   pending: "warning",
   sending: "info",
+  skipped: "info",
 };
 
 export default function LinkCrmPage() {
@@ -151,6 +227,9 @@ export default function LinkCrmPage() {
   const saveResult = save.data?.intent === "save" ? save.data : undefined;
   const errors = saveResult && !saveResult.ok ? saveResult.errors : {};
   const testResult = test.data?.intent === "test" ? test.data : undefined;
+  const [format, setFormat] = useState<CrmFormat>(d.format);
+  const [addressMode, setAddressMode] = useState(d.mapping.address);
+  const pre = { margin: 0, maxHeight: 260, overflow: "auto", fontSize: 12, whiteSpace: "pre-wrap" as const };
 
   useEffect(() => {
     if (save.state === "idle" && saveResult?.ok) shopify.toast.show("CRM link saved");
@@ -199,10 +278,89 @@ export default function LinkCrmPage() {
           </s-stack>
         </s-section>
 
+        <s-section heading="Payload format">
+          <s-stack direction="block" gap="base">
+            <s-select
+              label="Format"
+              name="crmFormat"
+              value={format}
+              onChange={(e) => setFormat(e.currentTarget.value as CrmFormat)}
+              details="Default JSON suits custom endpoints, Zapier and Make. Use a mapping when your CRM expects its own field names."
+            >
+              {CRM_FORMATS.map((f) => (
+                <s-option key={f.value} value={f.value}>{f.label}</s-option>
+              ))}
+            </s-select>
+            {errors.mapping ? <s-banner tone="critical">{errors.mapping}</s-banner> : null}
+
+            {/* Kept in the DOM (hidden) so switching format never loses the mapping. */}
+            <div hidden={format !== "mapping"}>
+              <s-stack direction="block" gap="base">
+                <s-paragraph color="subdued">
+                  Type the JSON key your CRM expects next to each field. Leave empty to leave it out. Use dots for
+                  nesting, e.g. customer.name. Numbers are sent as numbers.
+                </s-paragraph>
+                <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+                  {MAPPABLE_FIELDS.map((f) => (
+                    <s-text-field
+                      key={f.key}
+                      label={f.label}
+                      name={`map_${f.key}`}
+                      value={d.mapping.fields[f.key] ?? ""}
+                      autocomplete="off"
+                      error={errors[`map_${f.key}`]}
+                    ></s-text-field>
+                  ))}
+                </s-grid>
+                <s-text-area
+                  label="Extra fixed fields (JSON, optional)"
+                  name="mapStatic"
+                  rows={3}
+                  value={d.mapping.static ? JSON.stringify(d.mapping.static) : ""}
+                  placeholder='{"source": "shopify", "store_id": 12}'
+                  details="Added to every request, e.g. a store ID your CRM requires. Mapped fields win on conflicts."
+                  error={errors.mapStatic}
+                ></s-text-area>
+              </s-stack>
+            </div>
+
+            <div hidden={format !== "sendibad"}>
+              <s-paragraph color="subdued">
+                Sends POST /api/v1/orders bodies: fullName, phone (0661…), address, stateCode (wilaya number), city
+                (commune), totalPrice (with delivery), products[{"{"}name, price, quantity, sku{"}"}]. Paste your Sendibad
+                API key as the header value below (header {SENDIBAD_HEADER}). Abandoned leads are not sent with this
+                preset.
+              </s-paragraph>
+            </div>
+
+            <div hidden={format === "default"}>
+              <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+                <s-select
+                  label="Address (the form has no street field)"
+                  name="mapAddress"
+                  value={addressMode}
+                  onChange={(e) => setAddressMode(e.currentTarget.value as AddressMode)}
+                >
+                  {ADDRESS_MODES.map((m) => (
+                    <s-option key={m.value} value={m.value}>{m.label}</s-option>
+                  ))}
+                </s-select>
+                <s-text-field
+                  label="Fixed address text"
+                  name="mapAddressText"
+                  value={d.mapping.addressText ?? ""}
+                  disabled={addressMode !== "text"}
+                  error={errors.mapAddressText}
+                ></s-text-field>
+              </s-grid>
+            </div>
+          </s-stack>
+        </s-section>
+
         <s-section heading="Authentication (optional)">
           <s-stack direction="block" gap="base">
             <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-              <s-text-field label="Custom header name" name="headerName" value={d.headerName} placeholder="Authorization or X-Api-Key" error={errors.headerName}></s-text-field>
+              <s-text-field label="Custom header name" name="headerName" value={d.headerName} placeholder={format === "sendibad" ? SENDIBAD_HEADER : "Authorization or X-Api-Key"} error={errors.headerName}></s-text-field>
               <s-password-field
                 label="Header value"
                 name="headerValue"
@@ -225,11 +383,25 @@ export default function LinkCrmPage() {
         <s-section>
           <s-stack direction="inline" gap="base" alignItems="center">
             <s-button type="submit" variant="primary" {...(save.state !== "idle" ? { loading: true } : {})}>Save</s-button>
-            <s-button onClick={runTest} {...(test.state !== "idle" ? { loading: true } : {})}>Send test</s-button>
+            <s-button onClick={runTest} {...(test.state !== "idle" ? { loading: true } : {})}>Send test (sample order)</s-button>
           </s-stack>
           {testResult ? (
             <s-box paddingBlockStart="base">
-              <s-banner tone={testResult.ok ? "success" : "critical"}>{testResult.message}</s-banner>
+              <s-stack direction="block" gap="base">
+                <s-banner tone={testResult.ok ? "success" : "critical"}>{testResult.message}</s-banner>
+                {testResult.response ? (
+                  <s-box padding="base" background="subdued" borderRadius="base">
+                    <s-text type="strong">Response body</s-text>
+                    <pre style={pre}>{testResult.response}</pre>
+                  </s-box>
+                ) : null}
+                {testResult.sent ? (
+                  <s-box padding="base" background="subdued" borderRadius="base">
+                    <s-text type="strong">Payload sent (sample order)</s-text>
+                    <pre style={pre}>{testResult.sent}</pre>
+                  </s-box>
+                ) : null}
+              </s-stack>
             </s-box>
           ) : null}
         </s-section>
